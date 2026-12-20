@@ -8,7 +8,7 @@ window.VAN_CONFIG = {
   codePrefix: "SG",                    // πρόθεμα κωδικού κράτησης (SG-7K4P2Q)
   phone: "+30 210 555 0123",           // ΔΕΙΓΜΑ — βάλτε το πραγματικό
   whatsapp: "302105550123",            // ίδιο νούμερο, μόνο ψηφία με 30 μπροστά
-  email: "info@example.com",           // ΔΕΙΓΜΑ
+  email: "info@sungatetours.gr",
   hours: "Κάθε μέρα, όλο το 24ωρο",
   adminUrl: "admin.html",
 
