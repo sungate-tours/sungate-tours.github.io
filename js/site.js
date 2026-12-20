@@ -212,9 +212,10 @@ async function submitBooking(btn) {
 
 /* ---------- προκαταβολή ---------- */
 const bankRows = code => {
-  const B = W().bank || {};
-  const rows = [[T("Δικαιούχος"), B.beneficiary], ["IBAN", B.iban], [T("Τράπεζα"), B.bankName], [T("Αιτιολογία"), code]];
-  return rows.map(([l, v]) => `<div><p><span>${l}</span><b>${v ? esc(v) : `<i style="font-weight:500;color:var(--mute)">${T("συμπληρώνεται από την εφαρμογή")}</i>`}</b></p>${v ? `<button type="button" class="btn ghost sm" data-copy="${esc(v)}">${T("Αντιγραφή")}</button>` : ""}</div>`).join("");
+  const all = VT.banks(W()), list = all.filter(VT.bankFilled), many = list.length > 1;
+  const row = ([l, v]) => `<div><p><span>${l}</span><b>${v ? esc(v) : `<i style="font-weight:500;color:var(--mute)">${T("συμπληρώνεται από την εφαρμογή")}</i>`}</b></p>${v ? `<button type="button" class="btn ghost sm" data-copy="${esc(v)}">${T("Αντιγραφή")}</button>` : ""}</div>`;
+  const acc = (B, i) => (many ? `<h4 class="bk-h">${esc(B.bankName || T("Λογαριασμός {n}", { n: i + 1 }))}</h4>` : "") + [[T("Δικαιούχος"), B.beneficiary], ["IBAN", B.iban], ...(many && B.bankName ? [] : [[T("Τράπεζα"), B.bankName]])].map(row).join("");
+  return (many ? `<p class="bk-note">${T("Καταθέστε σε όποια από τις τράπεζες σας βολεύει.")}</p>` : "") + (list.length ? list : [all[0] || {}]).map(acc).join("") + (many ? '<h4 class="bk-h" aria-hidden="true"></h4>' : "") + row([T("Αιτιολογία"), code]);
 };
 function renderDeposit() {
   F("depCode").textContent = S.code;

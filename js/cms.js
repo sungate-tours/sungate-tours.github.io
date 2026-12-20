@@ -15,9 +15,12 @@ const TEXT = [
   ["priceNote", "Σημείωση κάτω από την τιμή", "area"]
 ];
 const CONTACT = [
-  ["phone", "Τηλέφωνο", "tel"], ["whatsapp", "WhatsApp (μόνο ψηφία, με 30 μπροστά)", "tel"], ["email", "Email", "email"], ["hours", "Ωράριο", "text"],
-  ["bank.beneficiary", "Δικαιούχος λογαριασμού", "text"], ["bank.iban", "IBAN", "text"], ["bank.bankName", "Τράπεζα", "text"]
+  ["phone", "Τηλέφωνο", "tel"], ["whatsapp", "WhatsApp (μόνο ψηφία, με 30 μπροστά)", "tel"], ["email", "Email", "email"], ["hours", "Ωράριο", "text"]
 ];
+const BK = [["bankName", "Τράπεζα", "π.χ. Εθνική Τράπεζα"], ["beneficiary", "Δικαιούχος", "π.χ. ΚΟΤΣΙΡΗΣ ΓΕΩΡΓΙΟΣ"], ["iban", "IBAN", "GR.. .... .... ...."]];
+const ensureBanks = () => { if (!Array.isArray(D.banks) || !D.banks.length) D.banks = [clone(D.bank || {})]; };
+const bankBox = (b, i, n) => `<div class="bk"><div class="bk-top"><b>Λογαριασμός ${i + 1}</b>${n > 1 ? `<button type="button" class="link" data-bk="up" data-n="${i}"${i === 0 ? " disabled" : ""}>↑ Πρώτος</button><button type="button" class="link danger-l" data-bk="del" data-n="${i}">Διαγραφή</button>` : ""}</div>
+  ${BK.map(([f, l, ph]) => `<label class="f"><span>${l}</span><input data-bkf="${f}" data-n="${i}" type="text" value="${esc(b[f] || "")}" placeholder="${esc(ph)}"${f === "iban" ? ' autocapitalize="characters" spellcheck="false"' : ""}></label>`).join("")}</div>`;
 const getK = k => k.split(".").reduce((o, x) => o?.[x], D);
 const setK = (k, v) => { const p = k.split("."); let o = D; while (p.length > 1) { const x = p.shift(); o = o[x] ||= {}; } o[p[0]] = v; };
 const mark = () => { dirty = true; bar(); };
@@ -27,6 +30,7 @@ const autoPrice = t => { const tr = VT.tourTrip(t, VT.tomorrowAt(8)); return tr 
 const priceOf = t => (+t.price ? `${money(+t.price)} σταθερή` : (autoPrice(t) ? `${money(autoPrice(t).q.total)} αυτόματα` : "χωρίς τιμή"));
 
 function render() {
+  ensureBanks();
   const ph = D.photos || [];
   const field = ([k, l, type]) => {
     const v = k === "features" ? (D.features || []).join("\n") : getK(k) ?? "";
@@ -49,7 +53,11 @@ function render() {
 
   <div class="cgrid">
     <div class="card"><h3>Κείμενα του site</h3><div class="stack-f">${TEXT.map(field).join("")}</div></div>
-    <div class="card"><h3>Επικοινωνία και πληρωμή</h3><div class="stack-f">${CONTACT.map(field).join("")}</div><p class="note">Ο λογαριασμός τράπεζας εμφανίζεται στον πελάτη στο βήμα της προκαταβολής. Οι τιμές αλλάζουν στην καρτέλα «Τιμές».</p></div>
+    <div class="card"><h3>Επικοινωνία και πληρωμή</h3><div class="stack-f">${CONTACT.map(field).join("")}</div>
+      <h3 style="margin:22px 0 6px">Λογαριασμοί τράπεζας</h3><p class="note" style="margin:0 0 12px">Εμφανίζονται όλοι στον πελάτη στο βήμα της προκαταβολής και καταθέτει σε όποιον τον βολεύει. Ο πρώτος βγαίνει πρώτος.</p>
+      <div class="bks">${D.banks.map((b, i) => bankBox(b, i, D.banks.length)).join("")}</div>
+      <button type="button" class="link" data-bk="add">+ Άλλη τράπεζα</button>
+      <p class="note">Οι τιμές αλλάζουν στην καρτέλα «Τιμές».</p></div>
   </div>`;
   bar();
 }
@@ -121,6 +129,8 @@ async function save(btn) {
   c.features = (c.features || []).map(s => String(s).trim()).filter(Boolean);
   ["phone", "whatsapp", "email", "hours"].forEach(k => (c[k] = String(c[k] || "").trim()));
   c.whatsapp = VT.digits(c.whatsapp);
+  c.banks = (c.banks || []).map(b => ({ beneficiary: String(b.beneficiary || "").trim(), iban: String(b.iban || "").trim().toUpperCase(), bankName: String(b.bankName || "").trim() })).filter(VT.bankFilled);
+  c.bank = c.banks[0] || { beneficiary: "", iban: "", bankName: "" };
   c.fixed = VT.site.fixed;
   btn.disabled = true; btn.textContent = "Δημοσίευση…";
   try {
@@ -146,12 +156,19 @@ function wire() {
   if (wired) return; wired = true;
   const root = F("cms");
   root.addEventListener("input", e => {
+    const bf = e.target.dataset.bkf; if (bf) { D.banks[+e.target.dataset.n][bf] = e.target.value; mark(); return; }
     const k = e.target.dataset.k; if (!k) return;
     setK(k, k === "features" ? e.target.value.split("\n") : e.target.value); mark();
   });
   root.addEventListener("change", e => { if (e.target.id === "phAdd" || e.target.hasAttribute("data-phadd")) { addPhotos(e.target.files); e.target.value = ""; } });
   root.addEventListener("click", async e => {
-    const p = e.target.closest("[data-ph]"), t = e.target.closest("[data-tr]");
+    const p = e.target.closest("[data-ph]"), t = e.target.closest("[data-tr]"), bk = e.target.closest("[data-bk]");
+    if (bk) {
+      const n = +bk.dataset.n, a = D.banks;
+      if (bk.dataset.bk === "add") { a.push({ beneficiary: a[0]?.beneficiary || "", iban: "", bankName: "" }); mark(); render(); F("cms").querySelector(`[data-bkf="bankName"][data-n="${a.length - 1}"]`)?.focus(); return; }
+      if (bk.dataset.bk === "up" && n > 0) { [a[n - 1], a[n]] = [a[n], a[n - 1]]; mark(); render(); return; }
+      if (bk.dataset.bk === "del") { if (VT.bankFilled(a[n]) && !(await ask("Διαγραφή λογαριασμού;", `Ο λογαριασμός ${a[n].bankName || n + 1} θα φύγει από το site μετά τη δημοσίευση.`, "Διαγραφή"))) return; a.splice(n, 1); mark(); render(); return; }
+    }
     if (p) {
       const n = +p.dataset.n, a = D.photos;
       if (p.dataset.ph === "del") { if (!(await ask("Διαγραφή φωτογραφίας;", "Η φωτογραφία θα φύγει από το site μετά τη δημοσίευση.", "Διαγραφή"))) return; a.splice(n, 1); }

@@ -176,6 +176,10 @@ VT.fixedFor = (a, b) => {
 };
 VT.emptyKm = p => Math.max(0, VT.roadKm(C.base, p) - VT.pricing().freeRadiusKm);
 
+/* λογαριασμοί τράπεζας: ο πρώτος μένει και στο «bank» για συμβατότητα */
+VT.banks = (s = VT.site || {}) => (Array.isArray(s.banks) && s.banks.length ? s.banks : [s.bank || {}]);
+VT.bankFilled = b => !!(b && (b.beneficiary || b.iban || b.bankName));
+
 /* t: { from, to, stops, km, min, pickup, roundTrip, returnAt, childSeats } */
 VT.quote = (t, Pr = VT.pricing()) => {
   const L = [];

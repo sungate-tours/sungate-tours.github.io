@@ -144,6 +144,8 @@ const D = [
 ["Δικαιούχος", "Account holder", "Kontoinhaber", "שם המוטב", "Получатель", "Intestatario"],
 ["Τράπεζα", "Bank", "Bank", "בנק", "Банк", "Banca"],
 ["Αιτιολογία", "Payment reference", "Verwendungszweck", "תיאור ההעברה", "Назначение платежа", "Causale"],
+["Λογαριασμός {n}", "Account {n}", "Konto {n}", "חשבון {n}", "Счёт {n}", "Conto {n}"],
+["Καταθέστε σε όποια από τις τράπεζες σας βολεύει.", "Pay into whichever of these banks suits you.", "Überweisen Sie auf das Konto, das Ihnen am besten passt.", "אפשר להעביר לכל אחד מהבנקים, לפי מה שנוח לכם.", "Переведите в любой из этих банков, как вам удобнее.", "Versate su una qualsiasi di queste banche, come preferite."],
 ["συμπληρώνεται από την εφαρμογή", "provided soon", "folgt in Kürze", "יימסר בקרוב", "будет указано", "in arrivo"],
 ["Ανεβάστε φωτογραφία ή PDF.", "Upload a photo or PDF.", "Laden Sie ein Foto oder PDF hoch.", "העלו תמונה או PDF.", "Загрузите фото или PDF.", "Caricate una foto o un PDF."],
 ["Το αρχείο ξεπερνά τα 10 MB.", "The file is larger than 10 MB.", "Die Datei ist größer als 10 MB.", "הקובץ גדול מ־10MB.", "Файл больше 10 МБ.", "Il file supera i 10 MB."],

@@ -598,3 +598,13 @@ body:has(#savebar:not([hidden])) #toast{bottom:110px}
 .qlines li>span:last-child,.qlines li>b:last-child{white-space:nowrap;text-align:right}
 .cd .ev.s-confirmed{background:rgba(29,127,128,.2)}
 @media(max-width:480px){.xcost{grid-template-columns:minmax(0,1fr)}}
+/* πολλές τράπεζες */
+.bk-h{font-size:14px;margin:8px 0 -2px;color:var(--ink)}
+.bk-note{margin:0;color:var(--mute);font-size:14px}
+.bks{display:grid;gap:12px;margin-bottom:6px}
+.bk{border:1.5px solid var(--line);border-radius:16px;padding:12px 14px;display:grid;gap:10px;background:var(--bg)}
+.bk-top{display:flex;align-items:center;gap:14px}
+.bk-top b{margin-inline-end:auto}
+.bk-top .link{padding:4px 0;font-size:14px}
+.bk-top .link:disabled{opacity:.35;cursor:default}
+.link.danger-l{color:var(--coral)}
