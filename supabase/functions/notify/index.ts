@@ -23,19 +23,23 @@ const eur = (n: number) => `${Number(n).toLocaleString("el-GR")} €`;
 const first = (s: string) => String(s || "").split(",")[0];
 
 async function telegram(method: string, body: Record<string, unknown>) {
-  if (!env("TELEGRAM_BOT_TOKEN") || !env("TELEGRAM_CHAT_ID")) return;
-  await fetch(`https://api.telegram.org/bot${env("TELEGRAM_BOT_TOKEN")}/${method}`, {
+  if (!env("TELEGRAM_BOT_TOKEN") || !env("TELEGRAM_CHAT_ID")) return "off";
+  const r = await fetch(`https://api.telegram.org/bot${env("TELEGRAM_BOT_TOKEN")}/${method}`, {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chat_id: env("TELEGRAM_CHAT_ID"), parse_mode: "HTML", ...body }),
   });
+  if (!r.ok) console.error("telegram", r.status, await r.text());
+  return r.ok ? "sent" : "error " + r.status;
 }
 async function mail(to: string | string[], subject: string, html: string) {
-  if (!env("RESEND_API_KEY") || !to || !to.length) return;
+  if (!env("RESEND_API_KEY")) return "off";
+  if (!to || !to.length) return "no-address";
   const r = await fetch("https://api.resend.com/emails", {
     method: "POST", headers: { Authorization: `Bearer ${env("RESEND_API_KEY")}`, "Content-Type": "application/json" },
     body: JSON.stringify({ from: env("MAIL_FROM") || "Sungate Tours <noreply@sungatetours.gr>", to, subject, html }),
   });
-  if (!r.ok) console.error("mail", r.status, await r.text());
+  if (!r.ok) { const t = await r.text(); console.error("mail", r.status, t); return "error " + r.status + ": " + t.slice(0, 200); }
+  return "sent";
 }
 // Email ιδιοκτητών: όλα τα email του πίνακα admin_emails
 const owners = async () => ((await sb.from("admin_emails").select("email")).data || []).map((x) => x.email as string);
@@ -87,27 +91,29 @@ Deno.serve(async (req) => {
   const route = `${esc(first(b.from_label))} → ${esc(first(b.to_label))}`;
   const link = env("ADMIN_URL") ? `\n<a href="${env("ADMIN_URL")}">Άνοιγμα στην εφαρμογή</a>` : "";
 
+  const out: Record<string, unknown> = { event };
   if (event === "new") {
     const text = `<b>Νέα κράτηση ${esc(b.code)}</b>\n${route}${b.round_trip ? " (με επιστροφή)" : ""}\n${when(b.pickup_at)}\n${b.passengers} άτομα · ${b.luggage} βαλίτσες · ${Number(b.distance_km).toLocaleString("el-GR")} km\nΣύνολο ${eur(b.total)} · προκαταβολή ${eur(b.deposit)}\n${esc(b.name)} · ${esc(b.phone)}${b.flight ? `\nΠτήση/πλοίο: ${esc(b.flight)}` : ""}${b.notes ? `\nΣημειώσεις: ${esc(b.notes)}` : ""}${link}`;
-    await push(`Νέα κράτηση ${b.code}`, `${first(b.from_label)} → ${first(b.to_label)}\n${when(b.pickup_at)} · ${b.passengers} άτομα · ${eur(b.total)}`, "new-" + b.id);
-    await telegram("sendMessage", { text, disable_web_page_preview: true });
-    await mail(await owners(), `Νέα κράτηση ${b.code}`, text.replace(/\n/g, "<br>"));
+    out.push = await push(`Νέα κράτηση ${b.code}`, `${first(b.from_label)} → ${first(b.to_label)}\n${when(b.pickup_at)} · ${b.passengers} άτομα · ${eur(b.total)}`, "new-" + b.id);
+    out.telegram = await telegram("sendMessage", { text, disable_web_page_preview: true });
+    out.mail = await mail(await owners(), `Νέα κράτηση ${b.code}`, text.replace(/\n/g, "<br>"));
   }
   if (event === "slip" && b.slip_path) {
     const { data: s } = await sb.storage.from("slips").createSignedUrl(b.slip_path, 60 * 60 * 24 * 7);
-    await push(`Καταθετήριο ${b.code}`, `${first(b.from_label)} → ${first(b.to_label)} · ${when(b.pickup_at)}\nΠροκαταβολή ${eur(b.deposit)} · ελέγξτε το στην εφαρμογή`, "slip-" + b.id);
+    out.push = await push(`Καταθετήριο ${b.code}`, `${first(b.from_label)} → ${first(b.to_label)} · ${when(b.pickup_at)}\nΠροκαταβολή ${eur(b.deposit)} · ελέγξτε το στην εφαρμογή`, "slip-" + b.id);
     const caption = `<b>Καταθετήριο για ${esc(b.code)}</b>\n${route} · ${when(b.pickup_at)}\nΠροκαταβολή ${eur(b.deposit)} · ${esc(b.name)}${link}`;
     if (s?.signedUrl) {
       const isPdf = /\.pdf$/i.test(b.slip_path);
-      await telegram(isPdf ? "sendDocument" : "sendPhoto", { [isPdf ? "document" : "photo"]: s.signedUrl, caption });
-    } else await telegram("sendMessage", { text: caption });
-    await mail(await owners(), `Καταθετήριο ${b.code}`, caption.replace(/\n/g, "<br>"));
+      out.telegram = await telegram(isPdf ? "sendDocument" : "sendPhoto", { [isPdf ? "document" : "photo"]: s.signedUrl, caption });
+    } else out.telegram = await telegram("sendMessage", { text: caption });
+    out.mail = await mail(await owners(), `Καταθετήριο ${b.code}`, caption.replace(/\n/g, "<br>"));
   }
   if (event === "confirmed" && b.email) {
-    await mail(b.email, `Επιβεβαίωση κράτησης ${b.code}`,
+    out.mail = await mail(b.email, `Επιβεβαίωση κράτησης ${b.code}`,
       `<p>Η κράτησή σας <b>${esc(b.code)}</b> επιβεβαιώθηκε.</p><p>${route}<br>${when(b.pickup_at)}<br>${b.passengers} άτομα</p><p>Σύνολο ${eur(b.total)}, προκαταβολή ${eur(b.deposit)}, υπόλοιπο ${eur(b.total - b.deposit)} στον οδηγό.</p><p>Καλό ταξίδι!</p>`);
   }
 
   await sb.from("bookings").update({ notified: { ...(b.notified || {}), [event]: new Date().toISOString() } }).eq("id", b.id);
-  return json({ ok: true });
+  console.log("notify", b.code, JSON.stringify(out));
+  return json({ ok: true, ...out });
 });

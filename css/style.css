@@ -608,3 +608,25 @@ body:has(#savebar:not([hidden])) #toast{bottom:110px}
 .bk-top .link{padding:4px 0;font-size:14px}
 .bk-top .link:disabled{opacity:.35;cursor:default}
 .link.danger-l{color:var(--coral)}
+/* πορεία διαδρομής και αναφορά */
+.tripgo{width:100%;min-height:64px;font-size:18px;flex-direction:column;gap:2px;margin-bottom:14px}
+.tripgo small{font:500 13px var(--fb);opacity:.9}
+.tsteps{list-style:none;margin:0 0 8px;padding:0;display:grid;gap:0}
+.tsteps li{display:grid;grid-template-columns:22px minmax(0,1fr) auto;gap:10px;align-items:center;min-height:44px;position:relative}
+.tsteps li::before{content:"";position:absolute;left:10px;top:-12px;height:24px;width:2px;background:var(--line)}
+.tsteps li:first-child::before{display:none}
+.tsteps i{width:22px;height:22px;border-radius:50%;border:2px solid var(--line);background:var(--card);position:relative;z-index:1}
+.tsteps li.ok i{background:var(--sea);border-color:var(--sea)}
+.tsteps li.ok i::after{content:"✓";color:#fff;font:800 12px/18px var(--fb);display:block;text-align:center;font-style:normal}
+.tsteps li.nx i{border-color:var(--sun);box-shadow:0 0 0 4px color-mix(in srgb,var(--sun) 20%,transparent)}
+.tsteps li.ok span{font-weight:600}
+.tsteps small{color:var(--mute);font-size:13px}
+.tsteps input{min-height:38px;border:1.5px solid var(--line);border-radius:10px;padding:0 8px;background:var(--field);font:600 15px var(--fb);width:108px}
+.odo{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto;gap:8px;align-items:end;margin-top:12px}
+.odo .btn{min-height:52px}
+@media(max-width:480px){.odo{grid-template-columns:minmax(0,1fr) minmax(0,1fr)}.odo .btn{grid-column:1/-1}}
+.rpt{margin-top:16px;border-top:1px solid var(--line);padding-top:12px}
+.rpt h4{font-size:15px;margin-bottom:8px}
+.rpt .btn{margin-top:10px}
+.onway{display:inline-block;font-size:11px;font-weight:700;color:#fff;background:var(--sun);border-radius:6px;padding:1px 6px;margin-right:6px}
+.onway.done{background:var(--sea)}

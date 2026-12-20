@@ -152,7 +152,7 @@ function kpis() {
 
 const FILTERS = [["open", "Ενεργές", b => ["new", "slip", "confirmed"].includes(b.status)], ["slip", "Προς έλεγχο", b => b.status === "slip"], ["new", "Χωρίς προκαταβολή", b => b.status === "new"], ["confirmed", "Επιβεβαιωμένες", b => b.status === "confirmed"], ["done", "Ολοκληρωμένες", b => b.status === "done"], ["cancelled", "Ακυρωμένες", b => b.status === "cancelled"], ["all", "Όλες", () => true]];
 const row = b => `<button class="brow" data-id="${esc(b.id)}"><span class="when"><b>${esc(VT.fmtTime(b.pickup_at))}</b><small>${esc(dayLabel(b.pickup_at))}</small></span>
-  <span class="rt">${short(b.from_label)} → ${short(b.to_label)}${b.round_trip ? " ⇄" : ""}<small>${esc(b.name)} · ${esc(b.passengers)} άτομα · ${num(+b.distance_km)} km · ${esc(b.code)}${b.sample ? '<span class="sample">δείγμα</span>' : ""}</small></span>
+  <span class="rt">${short(b.from_label)} → ${short(b.to_label)}${b.round_trip ? " ⇄" : ""}<small>${tripOn(b) ? '<span class="onway">σε εξέλιξη</span>' : b.trip?.end ? '<span class="onway done">✓ αναφορά</span>' : ""}${esc(b.name)} · ${esc(b.passengers)} άτομα · ${num(+b.distance_km)} km · ${esc(b.code)}${b.sample ? '<span class="sample">δείγμα</span>' : ""}</small></span>
   <span class="amt">${money(+b.total)}<small>προκ. ${money(+b.deposit)}</small>${b.status !== "cancelled" ? (n => `<small class="${n < 0 ? "negt" : "post"}">μένουν ${EUR(n)}</small>`)(econ(b).net) : ""}</span>${pill(b.status)}</button>`;
 const empty = t => `<div class="emptyst"><svg aria-hidden="true" style="color:var(--sea)"><use href="#empty-van"/></svg><p>${t}</p></div>`;
 function list() {
@@ -240,6 +240,121 @@ function econBox(b) {
       <li class="t"><span>Σας μένουν</span><span class="${neg ? "negt" : ""}">${EUR2(e.net)}</span></li></ul>
     <div class="xcost"><label class="f eur"><span>Διόδια, πάρκινγκ, άλλα έξοδα αυτής της διαδρομής (€)</span><input id="xCost" type="number" inputmode="decimal" min="0" step="0.5" value="${e.extra || ""}" placeholder="0"></label><button type="button" class="btn sea sm" id="saveCost">Αποθήκευση</button></div>
     <p class="note">Τα άδεια χιλιόμετρα είναι εκτίμηση από τη βάση. Τα πάγια (ασφάλεια, σέρβις, τέλη) αφαιρούνται στο σύνολο του μήνα, στο Ημερολόγιο.</p></div>`;
+}
+
+/* ---------- πορεία διαδρομής: Ξεκινάω › Έφτασα › … › Τέλος, και αναφορά ---------- */
+const STEPS = b => [
+  ["start", "Ξεκινάω από τη βάση", "Έφυγε από τη βάση"],
+  ["arrive", "Έφτασα στην παραλαβή", "Έφτασε στην παραλαβή"],
+  ["board", "Πήρα τον πελάτη, ξεκινάμε", "Επιβίβαση πελάτη"],
+  ["drop", "Φτάσαμε στον προορισμό", "Άφησε τον πελάτη"],
+  ...(b.round_trip ? [["board2", "Ξεκινάμε την επιστροφή", "Επιβίβαση για επιστροφή"], ["drop2", "Φτάσαμε, τέλος επιστροφής", "Άφησε τον πελάτη (επιστροφή)"]] : []),
+  ["end", "Πίσω στη βάση, τέλος", "Πίσω στη βάση"]
+];
+const tripOn = b => !!(b.trip && b.trip.start && !b.trip.end);
+function planned(b) {
+  const e = econ(b), pu = new Date(b.pickup_at), leg = e.legMin * 6e4;
+  const P = { start: e.startAt, arrive: pu, board: pu, drop: new Date(+pu + leg) };
+  if (e.back) { P.board2 = e.back; P.drop2 = new Date(+e.back + leg); }
+  P.end = e.homeAt; return P;
+}
+const dmin = (a, b) => Math.round((new Date(b) - new Date(a)) / 6e4);
+const offTxt = m => (Math.abs(m) < 3 ? "στην ώρα" : m < 0 ? `${VT.fmtDur(-m)} νωρίτερα` : `${VT.fmtDur(m)} αργότερα`);
+function report(b) {
+  const t = b.trip || {}, K = COSTS(), e = econ(b, K), P = planned(b);
+  if (!t.start || !t.end) return null;
+  const odo = +t.odo2 > +t.odo1 && +t.odo2 - +t.odo1 < 5000 ? +t.odo2 - +t.odo1 : 0;
+  const km = odo || e.tot, litres = (km * K.consumption) / 100, fuel = litres * K.fuelPrice, other = km * K.otherPerKm;
+  const hours = Math.max(0, dmin(t.start, t.end)) / 60, net = e.total - fuel - other - e.extra;
+  const wCust = t.arrive && t.board ? Math.max(0, dmin(t.arrive, t.board)) : 0;
+  const wDest = t.drop && t.board2 && e.sameD ? Math.max(0, dmin(t.drop, t.board2)) : 0;
+  const R = [];
+  R.push(["Έφυγε από τη βάση", hhmm(t.start), `σχέδιο ~${hhmm(P.start)}`]);
+  if (t.arrive) R.push(["Έφτασε στην παραλαβή", hhmm(t.arrive), `ραντεβού ${hhmm(b.pickup_at)}, ${offTxt(dmin(b.pickup_at, t.arrive))}`]);
+  if (t.arrive && t.board) R.push(["Περίμενε τον πελάτη", VT.fmtDur(wCust), wCust >= 15 ? `αξία χρόνου ${EUR((wCust / 60) * K.hourValue)}` : ""]);
+  if (t.board && t.drop) R.push(["Διαδρομή με πελάτη", VT.fmtDur(Math.max(0, dmin(t.board, t.drop))), `εκτίμηση ${VT.fmtDur(e.legMin)}`]);
+  if (wDest) R.push(["Αναμονή στον προορισμό", VT.fmtDur(wDest), e.waitPaid ? `ο πελάτης πλήρωσε ${EUR(e.waitPaid)}` : e.tour ? "μέσα στην τιμή εκδρομής" : ""]);
+  if (t.board2 && t.drop2) R.push(["Διαδρομή επιστροφής", VT.fmtDur(Math.max(0, dmin(t.board2, t.drop2))), ""]);
+  R.push(["Πίσω στη βάση", hhmm(t.end), `σχέδιο ~${hhmm(P.end)}`]);
+  R.push(["Σύνολο δουλειάς", VT.fmtDur(Math.round(hours * 60)), `εκτίμηση ${hm(e.hours)}`]);
+  return { R, km, odo, litres, fuel, other, extra: e.extra, total: e.total, net, hours, perHour: hours ? net / hours : 0, wCust, K, e };
+}
+function tripBox(b) {
+  if (!["confirmed", "done"].includes(b.status) && !b.trip?.start) return "";
+  const t = b.trip || {}, S = STEPS(b), P = planned(b), next = S.find(([k]) => !t[k]);
+  const lastDone = [...S].reverse().find(([k]) => t[k]);
+  const r = report(b);
+  return `<div class="box tripb"><h3>Πορεία διαδρομής</h3>
+    ${next ? `<button type="button" class="btn sun tripgo" data-trip="${next[0]}">${next[0] === "start" ? "▶ " : ""}${esc(next[1])}<small>σχέδιο ~${esc(hhmm(P[next[0]]))}</small></button>` : ""}
+    <ol class="tsteps">${S.map(([k, , done]) => `<li class="${t[k] ? "ok" : next && next[0] === k ? "nx" : ""}"><i></i><span>${esc(done)}</span>${t[k] ? `<input type="time" value="${esc(hhmm(t[k]))}" data-tt="${k}" aria-label="Ώρα: ${esc(done)}">` : `<small>~${esc(hhmm(P[k]))}</small>`}</li>`).join("")}</ol>
+    ${lastDone ? `<button type="button" class="link" data-trip="undo">Αναίρεση: ${esc(lastDone[2])}</button>` : '<p class="note">Πατάτε το κουμπί σε κάθε βήμα. Μένουν οι ώρες και στο τέλος βγαίνει η αναφορά της διαδρομής. Αν ξεχάσετε ένα βήμα, διορθώνετε την ώρα μετά.</p>'}
+    <div class="odo"><label class="f"><span>Κοντέρ στην αρχή (km)</span><input id="odo1" type="number" inputmode="numeric" min="0" value="${esc(t.odo1 || "")}" placeholder="προαιρετικό"></label><label class="f"><span>Κοντέρ στο τέλος (km)</span><input id="odo2" type="number" inputmode="numeric" min="0" value="${esc(t.odo2 || "")}" placeholder="προαιρετικό"></label><button type="button" class="btn ghost sm" id="saveOdo">Αποθήκευση</button></div>
+    ${r ? `<div class="rpt"><h4>Αναφορά διαδρομής</h4><ul class="qlines">${r.R.map(([l, v, s]) => `<li><span>${esc(l)}${s ? `<small>${esc(s)}</small>` : ""}</span><b>${esc(v)}</b></li>`).join("")}
+      <li><span>Χιλιόμετρα<small>${r.odo ? "από το κοντέρ" : "εκτίμηση, γράψτε κοντέρ για ακρίβεια"}</small></span><b>${num(r.km)} km</b></li>
+      <li><span>Πετρέλαιο<small>${num(r.litres, 1)} λίτρα × ${EUR2(r.K.fuelPrice)}</small></span><b>−${EUR2(r.fuel + r.other)}</b></li>
+      ${r.extra ? `<li><span>Διόδια και άλλα</span><b>−${EUR2(r.extra)}</b></li>` : ""}
+      <li><span>Τιμή πελάτη</span><b>${money(r.total)}</b></li>
+      <li class="t"><span>Σας έμειναν</span><span class="${r.net < 0 ? "negt" : "post"}">${EUR(r.net)}${r.hours >= 0.25 ? ` · ${EUR(r.perHour)}/ώρα` : ""}</span></li></ul>
+      <button type="button" class="btn sea sm" id="rptImg">Αναφορά σε εικόνα</button></div>` : ""}</div>`;
+}
+async function tripSet(b, patchTrip, extra = {}) {
+  const trip = { ...(b.trip || {}), ...patchTrip };
+  Object.keys(trip).forEach(k => trip[k] == null && delete trip[k]);
+  await VT.backend.update(b.id, { trip, ...extra });
+  await refresh(); openDrawer(B.find(x => x.id === b.id));
+}
+async function tripAct(k) {
+  const b = cur; if (!b) return;
+  const t = b.trip || {}, S = STEPS(b);
+  try {
+    if (k === "undo") { const l = [...S].reverse().find(([x]) => t[x]); if (!l) return; return await tripSet(b, { [l[0]]: null }, l[0] === "end" && b.status === "done" ? { status: "confirmed" } : {}); }
+    const now = new Date().toISOString();
+    const ex = k === "end" && b.status === "confirmed" ? { status: "done" } : {};
+    await tripSet(b, { [k]: now }, ex);
+    VT.toast(k === "end" ? "Η διαδρομή ολοκληρώθηκε. Η αναφορά είναι έτοιμη." : `${S.find(s => s[0] === k)[2]} ${hhmm(now)}.`);
+  } catch (e) { VT.toast("Δεν αποθηκεύτηκε: " + e.message, "bad"); }
+}
+async function tripTime(k, val) {
+  const b = cur, t = b?.trip || {}; if (!b || !t[k] || !/^\d\d:\d\d$/.test(val)) return;
+  const d = new Date(t[k]), [h, m] = val.split(":").map(Number); d.setHours(h, m, 0, 0);
+  try { await tripSet(b, { [k]: d.toISOString() }); VT.toast("Η ώρα διορθώθηκε."); } catch (e) { VT.toast("Δεν αποθηκεύτηκε: " + e.message, "bad"); }
+}
+/* η αναφορά ως εικόνα, για αποθήκευση ή αποστολή */
+async function reportImage(b) {
+  const r = report(b); if (!r) return;
+  const W = 1080, pad = 64, lh = 74;
+  const rows = [...r.R.map(([l, v, s]) => [l, v, s]), ["Χιλιόμετρα", `${num(r.km)} km`, r.odo ? "κοντέρ" : "εκτίμηση"], ["Πετρέλαιο", `−${EUR2(r.fuel + r.other)}`, `${num(r.litres, 1)} λίτρα`], ...(r.extra ? [["Διόδια και άλλα", `−${EUR2(r.extra)}`, ""]] : []), ["Τιμή πελάτη", money(r.total), ""]];
+  const H = 370 + rows.length * lh + 200;
+  const c = document.createElement("canvas"); c.width = W; c.height = H;
+  const x = c.getContext("2d"), F1 = "system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif";
+  x.fillStyle = "#fbf6ef"; x.fillRect(0, 0, W, H);
+  const g = x.createLinearGradient(0, 0, W, 0); g.addColorStop(0, "#1d7f80"); g.addColorStop(1, "#0f3d40");
+  x.fillStyle = g; x.fillRect(0, 0, W, 300);
+  x.fillStyle = "#fff"; x.font = `600 34px ${F1}`; x.fillText(`${C.brand} · Αναφορά διαδρομής`, pad, 80);
+  x.font = `800 54px ${F1}`; x.fillText(b.code, pad, 150);
+  x.font = `500 34px ${F1}`;
+  const route = `${String(b.from_label).split(",")[0]} → ${String(b.to_label).split(",")[0]}${b.round_trip ? " ⇄" : ""}`;
+  x.fillText(route.length > 46 ? route.slice(0, 45) + "…" : route, pad, 210);
+  x.globalAlpha = .85; x.fillText(`${VT.fmtDay(b.pickup_at)} · ${b.name} · ${b.passengers} άτομα`.slice(0, 58), pad, 262); x.globalAlpha = 1;
+  let y = 370;
+  rows.forEach(([l, v, s], i) => {
+    if (i % 2 === 0) { x.fillStyle = "#fff"; x.fillRect(pad - 20, y - 50, W - 2 * pad + 40, lh); }
+    x.fillStyle = "#122a2c"; x.font = `600 30px ${F1}`; x.fillText(l, pad, s ? y - 12 : y);
+    if (s) { x.fillStyle = "#5a6b6c"; x.font = `400 22px ${F1}`; x.fillText(s.slice(0, 44), pad, y + 16); }
+    x.fillStyle = "#122a2c"; x.font = `700 34px ${F1}`; x.textAlign = "right"; x.fillText(v, W - pad, y); x.textAlign = "left";
+    y += lh;
+  });
+  y += 30;
+  x.fillStyle = r.net < 0 ? "#d2401f" : "#1d7f80"; x.beginPath(); x.roundRect(pad - 20, y - 10, W - 2 * pad + 40, 150, 28); x.fill();
+  x.fillStyle = "#fff"; x.font = `600 32px ${F1}`; x.fillText("Σας έμειναν καθαρά", pad + 10, y + 50);
+  x.font = `800 64px ${F1}`; x.fillText(EUR(r.net), pad + 10, y + 120);
+  x.font = `600 32px ${F1}`; x.textAlign = "right"; x.fillText(r.hours >= 0.25 ? `${EUR(r.perHour)} / ώρα · ${VT.fmtDur(Math.round(r.hours * 60))}` : "", W - pad - 10, y + 120); x.textAlign = "left";
+  const blob = await new Promise(res => c.toBlob(res, "image/png"));
+  const file = new File([blob], `anafora-${b.code}.png`, { type: "image/png" });
+  try { if (navigator.canShare?.({ files: [file] })) { await navigator.share({ files: [file], title: `Αναφορά ${b.code}` }); return; } } catch (e) { if (e?.name === "AbortError") return; }
+  const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = file.name; document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  VT.toast("Η εικόνα της αναφοράς αποθηκεύτηκε.");
 }
 
 /* ---------- ημερολόγιο ---------- */
@@ -393,6 +508,7 @@ async function openDrawer(b) {
       <div class="box"><h3>Διαδρομή</h3>${b.quote?.tour ? `<p style="margin:0 0 10px"><span class="pill p-confirmed">Εκδρομή</span> <b>${esc(b.quote.tour)}</b></p>` : ""}<ul class="legs">${pts.map((p, i) => `<li><i>${i === 0 ? "A" : i === pts.length - 1 ? "B" : i}</i><div><b>${esc(p.label)}</b>${i === 0 ? `<br><small style="color:var(--mute)">${esc(VT.fmtDay(b.pickup_at))}, ${esc(VT.fmtTime(b.pickup_at))}</small>` : ""}</div></li>`).join("")}</ul>
         <p style="color:var(--mute);margin:12px 0">${num(+b.distance_km, 1)} km · ${VT.fmtDur(+b.duration_min || 0)}${b.route_est ? " · εκτίμηση" : ""}${b.round_trip && b.return_at ? ` · επιστροφή ${esc(VT.fmtDT(b.return_at))}` : ""}</p>
         <a class="btn sea sm" href="${esc(VT.navUrl(b))}" target="_blank" rel="noopener">Πλοήγηση στο Google Maps</a></div>
+      ${tripBox(b)}
       <div class="box"><h3>Πελάτης</h3><div class="kv">
         <div><span>Όνομα</span><b>${esc(b.name)}</b></div><div><span>Κινητό</span><b>${esc(b.phone)}</b></div>${b.quote?.lang && b.quote.lang !== "el" ? `<div><span>Γλώσσα πελάτη</span><b>${esc(LANG_EL[b.quote.lang] || b.quote.lang)}</b></div>` : ""}
         <div><span>Επιβάτες</span><b>${esc(b.passengers)}</b></div><div><span>Βαλίτσες</span><b>${esc(b.luggage)}${b.child_seats ? ` · ${esc(b.child_seats)} παιδικά καθίσματα` : ""}</b></div>
@@ -400,9 +516,9 @@ async function openDrawer(b) {
         ${b.notes ? `<div style="grid-column:1/-1"><span>Σημειώσεις πελάτη</span><b>${esc(b.notes)}</b></div>` : ""}</div>
         <div class="btnrow" style="margin-top:14px"><a class="btn ghost sm" href="tel:+${esc(waPhone(b.phone))}">Κλήση</a><a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/${esc(waPhone(b.phone))}?text=${encodeURIComponent(confirmMsg(b))}">Επιβεβαίωση στο WhatsApp</a><button type="button" class="btn ghost sm" id="cpMsg">Αντιγραφή μηνύματος</button></div></div>
       <div class="box"><h3>Τιμή</h3><ul class="qlines">${ql.map(l => `<li><span>${esc(l.l)}</span><span>${l.v < 0 ? "−" : ""}${money(Math.abs(Math.round(l.v * 100) / 100))}</span></li>`).join("")}<li class="t"><span>Σύνολο</span><span>${money(+b.total)}</span></li><li><span>Προκαταβολή</span><b>${money(+b.deposit)}</b></li><li><span>Υπόλοιπο από πελάτη</span><b>${money(+b.total - +b.deposit)}</b></li></ul></div>
-      ${b.status !== "cancelled" ? econBox(b) : ""}
       <div class="box slip"><h3>Καταθετήριο</h3><div id="slipBox">${b.slip_path ? "Φόρτωση…" : '<p style="color:var(--mute)">Δεν έχει ανέβει ακόμα. Ο πελάτης μπορεί να το στείλει από την ενότητα «Η κράτησή μου».</p>'}</div></div>
       <div class="box"><h3>Ενέργειες</h3><div class="btnrow">${(ACTIONS[b.status] || []).map(([s, l, c]) => `<button type="button" class="btn ${c} sm" data-act="${s}">${l}</button>`).join("")}</div></div>
+      ${b.status !== "cancelled" ? econBox(b) : ""}
       <div class="box"><h3>Σημειώσεις οδηγού</h3><label class="f"><textarea id="aNotes" aria-label="Σημειώσεις οδηγού" placeholder="Μόνο για εσάς, ο πελάτης δεν τις βλέπει">${esc(b.admin_notes || "")}</textarea></label><div class="actions"><span></span><button type="button" class="btn sea sm" id="saveNotes">Αποθήκευση</button></div></div>
       <p style="color:var(--mute);font-size:13px">Καταχωρήθηκε ${esc(VT.fmtDT(b.created_at))}${b.sample ? " · κράτηση δείγμα" : ""}</p>
     </div></aside>`;
@@ -565,12 +681,16 @@ async function enter() {
     if (e.target.closest("[data-close]")) return closeDrawer();
     const a = e.target.closest("[data-act]"); if (a) return act(a.dataset.act);
     if (e.target.id === "cpMsg") return VT.copy(confirmMsg(cur), e.target);
+    const tg = e.target.closest("[data-trip]"); if (tg) { tg.disabled = true; return tripAct(tg.dataset.trip); }
+    if (e.target.id === "rptImg") return reportImage(cur);
+    if (e.target.id === "saveOdo") { const v = id => (F(id).value === "" ? null : Math.max(0, Math.round(+F(id).value))); return tripSet(cur, { odo1: v("odo1"), odo2: v("odo2") }).then(() => VT.toast("Τα χιλιόμετρα αποθηκεύτηκαν.")).catch(er => VT.toast("Δεν αποθηκεύτηκε: " + er.message, "bad")); }
     if (e.target.id === "saveCost") {
       const v = Math.max(0, Math.min(99999, +F("xCost").value || 0));
       return VT.backend.update(cur.id, { extra_cost: v }).then(() => { VT.toast("Τα έξοδα της διαδρομής αποθηκεύτηκαν."); refresh().then(() => cur && openDrawer(B.find(x => x.id === cur.id))); }).catch(er => VT.toast("Δεν αποθηκεύτηκε: " + er.message, "bad"));
     }
     if (e.target.id === "saveNotes") VT.backend.update(cur.id, { admin_notes: F("aNotes").value }).then(() => { VT.toast("Οι σημειώσεις αποθηκεύτηκαν."); refresh(); }).catch(er => VT.toast(er.message, "bad"));
   });
+  F("dw").addEventListener("change", e => { const k = e.target.dataset.tt; if (k) tripTime(k, e.target.value); });
   addEventListener("keydown", e => { if (e.key === "Escape") { if (!F("inbox").hidden) F("inbox").hidden = true; else if (cur) closeDrawer(); } });
   F("bell").onclick = () => {
     const ib = F("inbox"); ib.hidden = !ib.hidden; F("bell").setAttribute("aria-expanded", String(!ib.hidden));
