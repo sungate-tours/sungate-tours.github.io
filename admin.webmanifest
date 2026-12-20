@@ -1,6 +1,6 @@
 {
-  "name": "Κρατήσεις οδηγού",
-  "short_name": "Κρατήσεις",
+  "name": "Sungate Tours",
+  "short_name": "Sungate Tours",
   "start_url": "admin.html",
   "scope": "./",
   "display": "standalone",
