@@ -64,6 +64,7 @@
   <nav class="links" aria-label="Κύρια">
     <a href="#book">Κράτηση</a><a href="#tours">Εκδρομές</a><a href="#vehicle">Το όχημα</a><a href="#prices">Τιμές</a><a href="#mine">Η κράτησή μου</a><a href="#contact">Επικοινωνία</a>
   </nav>
+  <div class="lang" id="lang"></div>
   <a class="btn sun" href="#book"><span class="full">Κλείστε διαδρομή</span><span class="short">Κράτηση</span></a>
 </header>
 
@@ -204,7 +205,7 @@
       </div>
 
       <aside class="side">
-        <div class="mapbox"><div id="map"></div><div class="route-chips" id="chips"></div><span class="map-foot demo-note" id="mapFoot">Εκτίμηση απόστασης · demo</span></div>
+        <div class="mapbox"><div id="map"></div><div class="route-chips" id="chips"></div><span class="map-foot" id="mapFoot">Εκτίμηση απόστασης</span></div>
         <div class="price" id="price" aria-live="polite"></div>
       </aside>
     </div>
@@ -276,6 +277,7 @@
 
 <div id="toast" role="status"></div>
 <script src="js/config.js"></script>
+<script src="js/i18n.js"></script>
 <script src="js/core.js"></script>
 <script src="js/site.js"></script>
 </body>

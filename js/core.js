@@ -7,16 +7,20 @@ const $ = (s, r = document) => r.querySelector(s);
 const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const pad = n => String(n).padStart(2, "0");
 Object.assign(VT, { $, $$, pad });
+/* μεταφράσεις: στο site πελάτη υπάρχει το I18N· στην εφαρμογή ιδιοκτήτη όλα μένουν ελληνικά */
+const T = (VT.t = (s, v) => (window.I18N ? I18N.t(s, v) : v ? String(s).replace(/\{(\w+)\}/g, (m, k) => (v[k] ?? m)) : s));
+const LOC = () => (window.I18N ? I18N.locale : "el-GR");
+VT.lang = () => (window.I18N ? I18N.lang : "el");
 
 VT.isDemo = !(C.supabase && C.supabase.url && C.supabase.anonKey);
 VT.hasGoogle = !!C.googleMapsKey;
 VT.esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-VT.money = n => new Intl.NumberFormat("el-GR", { style: "currency", currency: "EUR", minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
-VT.num = (n, d = 0) => new Intl.NumberFormat("el-GR", { maximumFractionDigits: d }).format(n);
-VT.fmtDT = d => new Intl.DateTimeFormat("el-GR", { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(d));
-VT.fmtDay = d => new Intl.DateTimeFormat("el-GR", { weekday: "long", day: "numeric", month: "long" }).format(new Date(d));
-VT.fmtTime = d => new Intl.DateTimeFormat("el-GR", { hour: "2-digit", minute: "2-digit" }).format(new Date(d));
-VT.fmtDur = m => (m >= 60 ? `${Math.floor(m / 60)} ώ ${pad(m % 60)}′` : `${m}′`);
+VT.money = n => new Intl.NumberFormat(LOC(), { style: "currency", currency: "EUR", minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
+VT.num = (n, d = 0) => new Intl.NumberFormat(LOC(), { maximumFractionDigits: d }).format(n);
+VT.fmtDT = d => new Intl.DateTimeFormat(LOC(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+VT.fmtDay = d => new Intl.DateTimeFormat(LOC(), { weekday: "long", day: "numeric", month: "long" }).format(new Date(d));
+VT.fmtTime = d => new Intl.DateTimeFormat(LOC(), { hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+VT.fmtDur = m => (m >= 60 ? T("{h} ώ {m}′", { h: Math.floor(m / 60), m: pad(m % 60) }) : `${m}′`);
 VT.norm = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ς/g, "σ");
 VT.digits = s => String(s || "").replace(/\D/g, "");
 VT.localDate = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -136,6 +140,11 @@ const P = [
 VT.places = P.map(([id, name, sub, lat, lng, kind, top]) => ({ id, name, sub, lat, lng, kind, top }));
 VT.placeById = id => VT.places.find(p => p.id === id);
 VT.asPoint = p => p && { id: p.id, label: p.name, lat: p.lat, lng: p.lng, kind: p.kind };
+/* ονόματα στη γλώσσα του επισκέπτη· μέσα στις κρατήσεις μένουν πάντα τα ελληνικά */
+VT.pname = p => (window.I18N ? I18N.pname(p) : p.name);
+VT.psub = s => (window.I18N ? I18N.psub(s) : s);
+VT.plabel = p => { if (!p) return ""; const pl = VT.placeById(p.id); return pl ? VT.pname(pl) : T(p.label); };
+VT.labelStr = s => { const pl = VT.places.find(p => p.name === s); return pl ? VT.pname(pl) : T(s); };
 
 /* ---------- Αποστάσεις ---------- */
 const rad = x => (x * Math.PI) / 180;
@@ -163,7 +172,7 @@ VT.fixedFor = (a, b) => {
   const za = zoneOf(a), zb = zoneOf(b);
   if (!za || !zb) return null;
   const f = (VT.site?.fixed || C.fixed || []).find(([x, y]) => (x === za && y === zb) || (x === zb && y === za));
-  return f ? { price: f[2], label: `${C.zones[f[0]].label} ↔ ${C.zones[f[1]].label}` } : null;
+  return f ? { price: f[2], label: `${T(C.zones[f[0]].label)} ↔ ${T(C.zones[f[1]].label)}` } : null;
 };
 VT.emptyKm = p => Math.max(0, VT.roadKm(C.base, p) - VT.pricing().freeRadiusKm);
 
@@ -177,19 +186,19 @@ VT.quote = (t, Pr = VT.pricing()) => {
   const pickup = t.pickup ? new Date(t.pickup) : null;
 
   if (t.tour && t.tour.price) {
-    total += add(t.tour.title, +t.tour.price, "Σταθερή τιμή εκδρομής, με αναμονή και επιστροφή");
-    if (t.childSeats) total += add(`Παιδικά καθίσματα × ${t.childSeats}`, t.childSeats * Pr.childSeat);
+    total += add(T(t.tour.title), +t.tour.price, T("Σταθερή τιμή εκδρομής, με αναμονή και επιστροφή"));
+    if (t.childSeats) total += add(T("Παιδικά καθίσματα × {n}", { n: t.childSeats }), t.childSeats * Pr.childSeat);
     total = Math.round(total);
     const dp = Math.ceil((total * Pr.depositPct) / 100);
     return { lines: L, total, deposit: dp, rest: total - dp, fixed: true, depositPct: Pr.depositPct };
   }
-  if (fixed) total += add("Σταθερή τιμή", fixed.price, fixed.label);
+  if (fixed) total += add(T("Σταθερή τιμή"), fixed.price, fixed.label);
   else {
-    total += add("Διαδρομή " + VT.num(t.km, 1) + " km", Pr.baseFare + t.km * Pr.perKm, `${VT.money(Pr.baseFare)} βάση + ${VT.money(Pr.perKm)}/km`);
-    if (Pr.baseFare + t.km * Pr.perKm < Pr.minFare) total += add("Ελάχιστη χρέωση", Pr.minFare - (Pr.baseFare + t.km * Pr.perKm), `Καμία διαδρομή κάτω από ${VT.money(Pr.minFare)}`);
+    total += add(T("Διαδρομή {km} km", { km: VT.num(t.km, 1) }), Pr.baseFare + t.km * Pr.perKm, T("{a} βάση + {b}/km", { a: VT.money(Pr.baseFare), b: VT.money(Pr.perKm) }));
+    if (Pr.baseFare + t.km * Pr.perKm < Pr.minFare) total += add(T("Ελάχιστη χρέωση"), Pr.minFare - (Pr.baseFare + t.km * Pr.perKm), T("Καμία διαδρομή κάτω από {x}", { x: VT.money(Pr.minFare) }));
   }
   const outNight = pickup && isNight(pickup, Pr);
-  if (outNight) total += add(`Νυχτερινή ώρα +${Pr.nightPct}%`, (legBase() * Pr.nightPct) / 100, `${pad(Pr.nightFrom)}:00–${pad(Pr.nightTo)}:00`);
+  if (outNight) total += add(T("Νυχτερινή ώρα +{p}%", { p: Pr.nightPct }), (legBase() * Pr.nightPct) / 100, `${pad(Pr.nightFrom)}:00–${pad(Pr.nightTo)}:00`);
 
   // άδεια χιλιόμετρα προς/από τη βάση
   let empty = 0;
@@ -202,18 +211,18 @@ VT.quote = (t, Pr = VT.pricing()) => {
     else empty = 2 * (VT.emptyKm(t.from) + VT.emptyKm(t.to));
     if (sameDay) {
       const hrs = Math.max(0, Math.min(12, (back - arrive) / 3600000 - Pr.waitFreeHours));
-      total += add(`Αναμονή ${VT.num(hrs, 1)} ώρες`, Math.round(hrs * 2) / 2 * Pr.waitPerHour, `${VT.money(Pr.waitPerHour)}/ώρα, η πρώτη ${Pr.waitFreeHours === 1 ? "ώρα" : Pr.waitFreeHours + " ώρες"} δωρεάν`);
+      total += add(T("Αναμονή {h} ώρες", { h: VT.num(hrs, 1) }), Math.round(hrs * 2) / 2 * Pr.waitPerHour, Pr.waitFreeHours === 1 ? T("{x}/ώρα, η πρώτη ώρα δωρεάν", { x: VT.money(Pr.waitPerHour) }) : T("{x}/ώρα, οι πρώτες {n} ώρες δωρεάν", { x: VT.money(Pr.waitPerHour), n: Pr.waitFreeHours }));
     }
   }
-  if (empty > 0.5) total += add(`Μετακίνηση οχήματος ${VT.num(empty)} km`, empty * Pr.emptyPerKm, `Τα χιλιόμετρα που κάνει άδειο το όχημα από και προς ${C.base?.label || "τη βάση"}, ${VT.money(Pr.emptyPerKm)}/km`);
+  if (empty > 0.5) total += add(T("Μετακίνηση οχήματος {km} km", { km: VT.num(empty) }), empty * Pr.emptyPerKm, T("Τα χιλιόμετρα που κάνει άδειο το όχημα από και προς {base}, {x}/km", { base: T(C.base?.label || "Αθήνα"), x: VT.money(Pr.emptyPerKm) }));
 
   if (t.roundTrip) {
     const rn = t.returnAt && isNight(new Date(t.returnAt), Pr);
     const back = legBase() * (rn ? 1 + Pr.nightPct / 100 : 1);
-    total += add("Διαδρομή επιστροφής", back, rn ? `Περιλαμβάνει νυχτερινή +${Pr.nightPct}%` : "Ίδια διαδρομή αντίστροφα");
-    total += add(`Έκπτωση επιστροφής −${Pr.returnDiscountPct}%`, -(back * Pr.returnDiscountPct) / 100);
+    total += add(T("Διαδρομή επιστροφής"), back, rn ? T("Περιλαμβάνει νυχτερινή +{p}%", { p: Pr.nightPct }) : T("Ίδια διαδρομή αντίστροφα"));
+    total += add(T("Έκπτωση επιστροφής −{p}%", { p: Pr.returnDiscountPct }), -(back * Pr.returnDiscountPct) / 100);
   }
-  if (t.childSeats) total += add(`Παιδικά καθίσματα × ${t.childSeats}`, t.childSeats * Pr.childSeat);
+  if (t.childSeats) total += add(T("Παιδικά καθίσματα × {n}", { n: t.childSeats }), t.childSeats * Pr.childSeat);
 
   total = Math.round(total);
   const deposit = Math.ceil((total * Pr.depositPct) / 100);
@@ -231,7 +240,7 @@ VT.geo = {
       sess ||= crypto.randomUUID();
       const r = await fetch("https://places.googleapis.com/v1/places:autocomplete", {
         method: "POST", headers: gHead(),
-        body: JSON.stringify({ input: q, languageCode: "el", includedRegionCodes: ["gr"], sessionToken: sess,
+        body: JSON.stringify({ input: q, languageCode: VT.lang(), includedRegionCodes: ["gr"], sessionToken: sess,
           locationBias: { circle: { center: { latitude: C.base.lat, longitude: C.base.lng }, radius: 50000 } } })
       });
       const j = await r.json();
@@ -241,13 +250,13 @@ VT.geo = {
       });
     }
     const words = VT.norm(q).split(/\s+/).filter(Boolean);
-    const list = words.length ? VT.places.filter(p => { const h = VT.norm(p.name + " " + p.sub + " " + p.id); return words.every(w => h.includes(w)); }) : VT.places.filter(p => p.top);
+    const list = words.length ? VT.places.filter(p => { const h = VT.norm(p.name + " " + p.sub + " " + p.id + " " + (window.I18N ? I18N.latin(p.id) + " " + I18N.subLatin(p.sub) + " " + VT.pname(p) + " " + VT.psub(p.sub) : "")); return words.every(w => h.includes(w)); }) : VT.places.filter(p => p.top);
     return list.slice(0, 8).map(VT.geo.fromPlace);
   },
-  fromPlace: p => ({ id: p.id, main: p.name, sub: p.sub, kind: p.kind }),
+  fromPlace: p => ({ id: p.id, main: VT.pname(p), sub: VT.psub(p.sub), kind: p.kind }),
   async resolve(it) {
     if (!it.g) return VT.asPoint(VT.placeById(it.id));
-    const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(it.id)}?languageCode=el${sess ? "&sessionToken=" + sess : ""}`, { headers: gHead("location,types") });
+    const r = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(it.id)}?languageCode=${VT.lang()}${sess ? "&sessionToken=" + sess : ""}`, { headers: gHead("location,types") });
     sess = null;
     const j = await r.json();
     if (!j.location) throw new Error("no location");
@@ -338,7 +347,7 @@ function gMap(el) {
 
 function svgMap(el) {
   el.classList.add("svgmap");
-  el.innerHTML = '<svg role="img" aria-label="Χάρτης διαδρομής"></svg>';
+  el.innerHTML = `<svg role="img" aria-label="${VT.esc(T("Χάρτης διαδρομής"))}"></svg>`;
   const svg = el.firstChild;
   let routes = [], onPick = null, drawn = "";
   const k = Math.cos(rad(38.5));
@@ -364,12 +373,12 @@ function svgMap(el) {
     const boxes = [];
     const free = b => !boxes.some(o => b[0] < o[2] && b[2] > o[0] && b[1] < o[3] && b[3] > o[1]);
     const tw = (t, px) => t.length * px * 0.56 + 6;
-    const nice = t => String(t).split(",")[0].replace(/«.*»/, "").trim();
+    const nice = t => String(t).split(",")[0].replace(/«.*»|“.*”|„.*“/, "").trim();
     let pins = "";
     if (routes.length === 1) {
       (routes[0].pins || []).forEach((p, i, a) => {
         const x = X(p.lng), y = Y(p.lat), last = i === a.length - 1, txt = i === 0 ? "A" : last ? "B" : i;
-        const nm = nice(p.label), w = tw(nm, 13);
+        const nm = nice(VT.plabel(p)), w = tw(nm, 13);
         const right = x + 19 + w < W - 6 || x - 19 - w < 6;
         boxes.push([x - 14, y - 14, x + 14, y + 14]);
         const bx = right ? [x + 17, y - 10, x + 19 + w, y + 8] : [x - 19 - w, y - 10, x - 17, y + 8];
@@ -391,7 +400,7 @@ function svgMap(el) {
       const x = X(p.lng), y = Y(p.lat);
       if (!inView(x, y)) return;
       dots += `<circle class="m-dot" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${p.top ? 3 : 2.2}"/>`;
-      const nm = nice(p.name), bx = [x + 4, y - 9, x + 6 + tw(nm, 11.5), y + 5];
+      const nm = nice(VT.pname(p)), bx = [x + 4, y - 9, x + 6 + tw(nm, 11.5), y + 5];
       if ((p.top || s > 400) && bx[0] > 4 && bx[2] < W - 4 && free(bx)) { boxes.push(bx); labels += `<text class="m-lab" x="${(x + 6).toFixed(1)}" y="${(y + 3.5).toFixed(1)}">${VT.esc(nm)}</text>`; }
     });
     // διαδρομές
@@ -489,7 +498,7 @@ const live = {
     const path = `${code}/${Date.now()}.${ext}`;
     must(await VT.sb.storage.from("slips").upload(path, file, { contentType: file.type || undefined }));
     const ok = must(await VT.sb.rpc("attach_slip", { p_code: code, p_phone: phone, p_path: path }));
-    if (!ok) throw new Error("Δεν βρέθηκε κράτηση με αυτόν τον κωδικό και κινητό.");
+    if (!ok) throw new Error(T("Δεν βρέθηκε κράτηση με αυτόν τον κωδικό και κινητό."));
   },
   async lookup(code, phone) { return must(await VT.sb.rpc("booking_status", { p_code: String(code).trim(), p_phone: phone }))?.[0] || null; },
   async getPricing() { return (await VT.sb.from("settings").select("pricing").eq("id", 1).maybeSingle()).data?.pricing || null; },
@@ -567,8 +576,8 @@ VT.toast = (msg, kind = "") => {
   setTimeout(() => n.classList.add("out"), 4200); setTimeout(() => n.remove(), 4700);
 };
 VT.copy = async (text, btn) => {
-  try { await navigator.clipboard.writeText(text); if (btn) { const o = btn.textContent; btn.textContent = "Αντιγράφηκε"; setTimeout(() => (btn.textContent = o), 1400); } }
-  catch { VT.toast("Η αντιγραφή δεν επιτράπηκε. Επιλέξτε το κείμενο και αντιγράψτε το."); }
+  try { await navigator.clipboard.writeText(text); if (btn) { const o = btn.textContent; btn.textContent = T("Αντιγράφηκε"); setTimeout(() => (btn.textContent = o), 1400); } }
+  catch { VT.toast(T("Η αντιγραφή δεν επιτράπηκε. Επιλέξτε το κείμενο και αντιγράψτε το.")); }
 };
 VT.countTo = (el, to) => {
   const from = +el.dataset.v || 0; el.dataset.v = to;
@@ -599,8 +608,8 @@ VT.ac = function ac(input, onPick) {
   const pick = async i => {
     const it = items[i]; if (!it) return;
     box.hidden = true; input.value = it.main;
-    try { const p = await VT.geo.resolve(it); input.value = p.label; input.classList.add("ok"); onPick(p, input.value); }
-    catch { VT.toast("Δεν βρέθηκε η τοποθεσία. Δοκιμάστε ξανά.", "bad"); }
+    try { const p = await VT.geo.resolve(it); input.value = VT.plabel(p); input.classList.add("ok"); onPick(p, input.value); }
+    catch { VT.toast(T("Δεν βρέθηκε η τοποθεσία. Δοκιμάστε ξανά."), "bad"); }
   };
   input.addEventListener("input", () => { input.classList.remove("ok", "bad"); onPick(null, input.value); clearTimeout(t); t = setTimeout(run, VT.hasGoogle ? 260 : 120); });
   input.addEventListener("focus", run);

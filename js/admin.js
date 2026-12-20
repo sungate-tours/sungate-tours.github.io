@@ -200,6 +200,7 @@ function mapView() {
 
 /* ---------- λεπτομέρειες κράτησης ---------- */
 const waPhone = p => { let d = VT.digits(p); if (d.length === 10) d = "30" + d; return d; };
+const LANG_EL = { en: "Αγγλικά", de: "Γερμανικά", he: "Εβραϊκά", ru: "Ρωσικά", it: "Ιταλικά" };
 const confirmMsg = b => `Γεια σας ${String(b.name).split(" ")[0]}! Η κράτησή σας ${b.code} επιβεβαιώθηκε: ${String(b.from_label).split(",")[0]} → ${String(b.to_label).split(",")[0]}, ${VT.fmtDT(b.pickup_at)}. Υπόλοιπο ${money(+b.total - +b.deposit)} στον οδηγό. ${C.brand}, ${VT.site.phone}`;
 const ACTIONS = {
   new: [["confirmed", "Πληρώθηκε, επιβεβαίωση", "sea"], ["cancelled", "Ακύρωση", "danger"]],
@@ -225,7 +226,7 @@ async function openDrawer(b) {
         <p style="color:var(--mute);margin:12px 0">${num(+b.distance_km, 1)} km · ${VT.fmtDur(+b.duration_min || 0)}${b.route_est ? " · εκτίμηση" : ""}${b.round_trip && b.return_at ? ` · επιστροφή ${esc(VT.fmtDT(b.return_at))}` : ""}</p>
         <a class="btn sea sm" href="${esc(VT.navUrl(b))}" target="_blank" rel="noopener">Πλοήγηση στο Google Maps</a></div>
       <div class="box"><h3>Πελάτης</h3><div class="kv">
-        <div><span>Όνομα</span><b>${esc(b.name)}</b></div><div><span>Κινητό</span><b>${esc(b.phone)}</b></div>
+        <div><span>Όνομα</span><b>${esc(b.name)}</b></div><div><span>Κινητό</span><b>${esc(b.phone)}</b></div>${b.quote?.lang && b.quote.lang !== "el" ? `<div><span>Γλώσσα πελάτη</span><b>${esc(LANG_EL[b.quote.lang] || b.quote.lang)}</b></div>` : ""}
         <div><span>Επιβάτες</span><b>${esc(b.passengers)}</b></div><div><span>Βαλίτσες</span><b>${esc(b.luggage)}${b.child_seats ? ` · ${esc(b.child_seats)} παιδικά καθίσματα` : ""}</b></div>
         ${b.email ? `<div><span>Email</span><b>${esc(b.email)}</b></div>` : ""}${b.flight ? `<div><span>Πτήση / πλοίο</span><b>${esc(b.flight)}</b></div>` : ""}
         ${b.notes ? `<div style="grid-column:1/-1"><span>Σημειώσεις πελάτη</span><b>${esc(b.notes)}</b></div>` : ""}</div>
