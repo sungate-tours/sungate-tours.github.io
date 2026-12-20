@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Κρατήσεις οδηγού</title>
+<meta name="claude:search" content="Εφαρμογή διαχείρισης κρατήσεων για τον οδηγό ενός minibus 20 θέσεων. Δείχνει νέες κρατήσεις με ειδοποίηση, καταθετήρια προς έλεγχο, πρόγραμμα ημέρας, όλες τις διαδρομές στον χάρτη και ρυθμίσεις τιμών, και διαχείριση του περιεχομένου του site: φωτογραφίες οχήματος, εκδρομές, κείμενα, τηλέφωνα και τραπεζικός λογαριασμός. Μοιάζει με πίνακα ελέγχου dispatch για ταξί ή transfer.">
+<meta name="robots" content="noindex">
+<meta name="theme-color" content="#ffffff">
+<link rel="manifest" href="admin.webmanifest">
+<link rel="icon" href="icons/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Commissioner:wght@500;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body class="admin">
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="logo" viewBox="0 0 40 40"><rect width="40" height="40" rx="11" fill="#e3140b"/><path d="M6 27V17q0-4.5 4.5-4.5h13q2 0 3.4 1.3l4.2 4.6q2.9.7 2.9 3.6v5z" fill="#0a0a0b"/><path d="M10 15.5h6v4.5h-6zm8 0h5.5l3.6 4.5H18z" fill="#e3140b"/><circle cx="13" cy="27.5" r="3.6" fill="#0a0a0b" stroke="#e3140b" stroke-width="2"/><circle cx="28" cy="27.5" r="3.6" fill="#0a0a0b" stroke="#e3140b" stroke-width="2"/></symbol>
+  <symbol id="empty-van" viewBox="0 0 260 120"><path d="M0 104h260" stroke="currentColor" stroke-width="3" stroke-dasharray="14 10" opacity=".35"/><path d="M40 92V44q0-12 12-12h104q8 0 13 6l22 26q17 3 17 18v10z" fill="currentColor" opacity=".18"/><path d="M60 42h36v24H60zm46 0h44l18 24h-62z" fill="currentColor" opacity=".25"/><circle cx="78" cy="94" r="13" fill="currentColor" opacity=".4"/><circle cx="178" cy="94" r="13" fill="currentColor" opacity=".4"/></symbol>
+</svg>
+
+<div id="login" class="login" hidden>
+  <form class="card stack-f" id="lf" novalidate>
+    <span class="logo"><img src="icons/logo.png" alt="Sungate tours adventures" width="520" height="419"></span>
+    <div><h1>Είσοδος οδηγού</h1><p style="color:var(--mute)">Κρατήσεις, διαδρομές και καταθετήρια σε ένα σημείο.</p></div>
+    <label class="f" id="lEmailBox"><span>Email</span><input id="lEmail" type="email" autocomplete="username"></label>
+    <label class="f"><span id="lPwLbl">Κωδικός</span><input id="lPw" type="password" autocomplete="current-password"></label>
+    <p class="err" id="lErr" role="alert"></p>
+    <button class="btn sea">Είσοδος</button>
+    <p class="demo-note">Demo: το PIN είναι 1234. Οι κρατήσεις που κάνετε στο site εμφανίζονται εδώ.</p>
+    <a class="link" href="index.html">Πίσω στο site</a>
+  </form>
+</div>
+
+<div id="app" hidden>
+  <header class="atop">
+    <a class="logo" href="index.html"><img src="icons/logo.png" alt="Sungate tours, στο site" width="520" height="419"></a>
+    <span class="live"><i></i>Ζωντανά</span>
+    <span class="sp"></span>
+    <button class="bell" id="bell" aria-label="Ειδοποιήσεις" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 22a2.5 2.5 0 0 0 2.4-2h-4.8a2.5 2.5 0 0 0 2.4 2zm7-6V11a7 7 0 0 0-5.5-6.8V3a1.5 1.5 0 0 0-3 0v1.2A7 7 0 0 0 5 11v5l-2 2v1h18v-1z"/></svg><b id="bellN" hidden>0</b></button>
+    <button class="btn ghost sm" id="pwBtn" hidden>Κωδικός</button>
+    <button class="btn ghost sm" id="out">Έξοδος</button>
+  </header>
+  <div class="inbox" id="inbox" hidden></div>
+  <nav class="atabs" aria-label="Ενότητες">
+    <button data-v="list" class="on">Κρατήσεις</button>
+    <button data-v="plan">Πρόγραμμα</button>
+    <button data-v="map">Χάρτης διαδρομών</button>
+    <button data-v="price">Τιμές</button>
+    <button data-v="site">Το site</button>
+  </nav>
+  <div class="pushbar" id="pushbar" hidden></div>
+  <main class="amain">
+    <section class="kpis" id="kpis"></section>
+    <section data-view="list">
+      <div class="tools"><div class="fchips" id="fchips"></div><label class="search"><input id="q" type="search" placeholder="Όνομα, κωδικός, τοποθεσία" aria-label="Αναζήτηση κρατήσεων"></label></div>
+      <div class="blist" id="blist"></div>
+      <p class="demo-note" style="margin-top:14px">Οι κρατήσεις με την ένδειξη «δείγμα» είναι παραδείγματα του demo.</p>
+    </section>
+    <section data-view="plan" hidden><div class="agenda" id="agenda"></div></section>
+    <section data-view="map" hidden><div class="mapgrid"><div class="bigmap"><div id="bigmap"></div></div><div class="blist" id="maplist"></div></div></section>
+    <section data-view="price" hidden>
+      <form class="pform" id="pf" novalidate>
+        <div class="card"><h3 style="margin-bottom:16px">Τιμολόγηση</h3><div class="pfields" id="pfields"></div>
+          <h3 style="margin:26px 0 6px">Σταθερές τιμές</h3>
+          <p class="note" style="margin:0 0 12px">Ισχύουν όταν η διαδρομή ξεκινά και τελειώνει σε αυτές τις περιοχές χωρίς στάσεις, και προς τις δύο κατευθύνσεις. Ό,τι δεν είναι εδώ υπολογίζεται με τα χιλιόμετρα.</p>
+          <div class="fxrows" id="fxRows"></div>
+          <button type="button" class="link" id="fxAdd">+ Σταθερή τιμή</button>
+          <div class="actions"><button type="button" class="btn ghost" id="pReset">Αρχικές τιμές</button><button class="btn sea">Αποθήκευση</button></div></div>
+        <div class="card" id="pPrev"></div>
+      </form>
+    </section>
+    <section data-view="site" hidden>
+      <div class="cms" id="cms"></div>
+      <div class="savebar" id="savebar" hidden><span>Έχετε αλλαγές που δεν φαίνονται ακόμα στο site.</span><a class="link" href="index.html" target="_blank" rel="noopener">Άνοιγμα site</a><button type="button" class="btn ghost sm" id="cmsUndo">Αναίρεση</button><button type="button" class="btn sun sm" id="cmsSave">Δημοσίευση στο site</button></div>
+    </section>
+  </main>
+</div>
+<div id="dw"></div>
+<div id="toast" role="status"></div>
+
+<script src="js/config.js"></script>
+<script src="js/core.js"></script>
+<script src="js/cms.js"></script>
+<script src="js/admin.js"></script>
+</body>
+</html>

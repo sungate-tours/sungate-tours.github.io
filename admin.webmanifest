@@ -1,0 +1,14 @@
+{
+  "name": "Κρατήσεις οδηγού",
+  "short_name": "Κρατήσεις",
+  "start_url": "admin.html",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#1d7f80",
+  "theme_color": "#1d7f80",
+  "lang": "el",
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
