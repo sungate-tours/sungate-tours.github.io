@@ -279,7 +279,7 @@ CODES.slice(1).forEach((c, i) => { M[c] = new Map(D.map(r => [norm(r[0]), r[i + 
 const fill = (s, v) => (v ? String(s).replace(/\{(\w+)\}/g, (m, k) => (v[k] ?? m)) : String(s));
 
 const pick = () => {
-  try { const u = new URLSearchParams(location.search).get("lang"); if (CODES.includes(u)) return u; } catch {}
+  try { const u = new URLSearchParams(location.search).get("lang"); if (CODES.includes(u)) { try { localStorage.setItem("sg_lang", u); } catch {} return u; } } catch {}
   try { const s = localStorage.getItem("sg_lang"); if (CODES.includes(s)) return s; } catch {}
   for (const l of navigator.languages || [navigator.language || ""]) {
     const c = String(l).slice(0, 2).toLowerCase().replace("iw", "he");
