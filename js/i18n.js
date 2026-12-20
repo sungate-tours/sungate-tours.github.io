@@ -345,7 +345,7 @@ const build = () => {
   sp.innerHTML = Object.values(FLAGS).join("");
   document.body.prepend(sp);
   box.innerHTML = `<button type="button" class="lang-btn" aria-haspopup="true" aria-expanded="false"></button>
-    <div class="lang-menu" hidden>${LANGS.map(l => `<button type="button" data-lang="${l.c}" lang="${l.c}"${l.rtl ? ' dir="rtl"' : ""}><svg class="flag" aria-hidden="true"><use href="#fl-${l.c}"/></svg><span>${l.n}</span></button>`).join("")}</div>`;
+    <div class="lang-menu" hidden>${LANGS.map(l => `<button type="button" data-lang="${l.c}" lang="${l.c}"><svg class="flag" aria-hidden="true"><use href="#fl-${l.c}"/></svg><span>${l.n}</span></button>`).join("")}</div>`;
   const btn = box.querySelector(".lang-btn"), menu = box.querySelector(".lang-menu");
   const open = on => { menu.hidden = !on; btn.setAttribute("aria-expanded", String(on)); };
   btn.onclick = e => { e.stopPropagation(); open(menu.hidden); if (!menu.hidden) menu.querySelector('[aria-current="true"]')?.focus(); };

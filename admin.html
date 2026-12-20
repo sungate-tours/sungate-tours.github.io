@@ -47,6 +47,7 @@
   <div class="inbox" id="inbox" hidden></div>
   <nav class="atabs" aria-label="Ενότητες">
     <button data-v="list" class="on">Κρατήσεις</button>
+    <button data-v="cal">Ημερολόγιο</button>
     <button data-v="plan">Πρόγραμμα</button>
     <button data-v="map">Χάρτης διαδρομών</button>
     <button data-v="price">Τιμές</button>
@@ -60,6 +61,7 @@
       <div class="blist" id="blist"></div>
       <p class="demo-note" style="margin-top:14px">Οι κρατήσεις με την ένδειξη «δείγμα» είναι παραδείγματα του demo.</p>
     </section>
+    <section data-view="cal" hidden><div class="cal" id="cal"></div></section>
     <section data-view="plan" hidden><div class="agenda" id="agenda"></div></section>
     <section data-view="map" hidden><div class="mapgrid"><div class="bigmap"><div id="bigmap"></div></div><div class="blist" id="maplist"></div></div></section>
     <section data-view="price" hidden>
@@ -69,6 +71,15 @@
           <p class="note" style="margin:0 0 12px">Ισχύουν όταν η διαδρομή ξεκινά και τελειώνει σε αυτές τις περιοχές χωρίς στάσεις, και προς τις δύο κατευθύνσεις. Ό,τι δεν είναι εδώ υπολογίζεται με τα χιλιόμετρα.</p>
           <div class="fxrows" id="fxRows"></div>
           <button type="button" class="link" id="fxAdd">+ Σταθερή τιμή</button>
+          <h3 style="margin:26px 0 6px">Κόστος οχήματος</h3>
+          <p class="note" style="margin:0 0 12px">Μόνο για εσάς, ο πελάτης δεν το βλέπει. Με αυτά η εφαρμογή βγάζει σε κάθε κράτηση πόσο πετρέλαιο θέλει η διαδρομή, πόση ώρα δουλεύετε και πόσα σας μένουν καθαρά.</p>
+          <div class="pfields" id="cfields"></div>
+          <p class="note" id="cHint" style="margin-top:10px"></p>
+          <h3 style="margin:26px 0 6px">Πάγια έξοδα και συντήρηση</h3>
+          <p class="note" style="margin:0 0 12px">Ό,τι πληρώνετε για το van είτε δουλεύει είτε όχι. Βάλτε το ποσό και αν το πληρώνετε τον μήνα ή τον χρόνο. Τα έκτακτα (επισκευές, λάστιχα που αλλάξατε) τα γράφετε στο Ημερολόγιο, στον μήνα που έγιναν.</p>
+          <div class="fcrows" id="fcRows"></div>
+          <button type="button" class="link" id="fcAdd">+ Πάγιο έξοδο</button>
+          <p class="note" id="fcHint" style="margin-top:10px"></p>
           <div class="actions"><button type="button" class="btn ghost" id="pReset">Αρχικές τιμές</button><button class="btn sea">Αποθήκευση</button></div></div>
         <div class="card" id="pPrev"></div>
       </form>

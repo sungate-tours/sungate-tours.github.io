@@ -17,9 +17,9 @@ VT.hasGoogle = !!C.googleMapsKey;
 VT.esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 VT.money = n => new Intl.NumberFormat(LOC(), { style: "currency", currency: "EUR", minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 }).format(n);
 VT.num = (n, d = 0) => new Intl.NumberFormat(LOC(), { maximumFractionDigits: d }).format(n);
-VT.fmtDT = d => new Intl.DateTimeFormat(LOC(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+VT.fmtDT = d => new Intl.DateTimeFormat(LOC(), { weekday: "short", day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(d));
 VT.fmtDay = d => new Intl.DateTimeFormat(LOC(), { weekday: "long", day: "numeric", month: "long" }).format(new Date(d));
-VT.fmtTime = d => new Intl.DateTimeFormat(LOC(), { hour: "2-digit", minute: "2-digit" }).format(new Date(d));
+VT.fmtTime = d => new Intl.DateTimeFormat(LOC(), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(d));
 VT.fmtDur = m => (m >= 60 ? T("{h} ώ {m}′", { h: Math.floor(m / 60), m: pad(m % 60) }) : `${m}′`);
 VT.norm = s => String(s).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/ς/g, "σ");
 VT.digits = s => String(s || "").replace(/\D/g, "");
@@ -475,6 +475,8 @@ const demo = {
   async saveContent(c) { if (!LS.set("vt_site", c)) throw new Error("Δεν χωράει άλλο στο demo. Στην κανονική λειτουργία δεν υπάρχει τέτοιο όριο."); },
   async uploadMedia(file) { return shrink(file, 1000); },
   async savePricing(p) { LS.set("vt_pricing", p); },
+  async getCosts() { return LS.get("vt_costs", null); },
+  async saveCosts(c) { LS.set("vt_costs", c); },
   async login(_, pin) { if (String(pin) !== String(C.demoAdminPin)) throw new Error("Λάθος PIN"); try { sessionStorage.setItem("vt_admin", "1"); } catch {} },
   async session() { try { return sessionStorage.getItem("vt_admin") === "1"; } catch { return false; } },
   async logout() { try { sessionStorage.removeItem("vt_admin"); } catch {} },
@@ -503,6 +505,8 @@ const live = {
   async lookup(code, phone) { return must(await VT.sb.rpc("booking_status", { p_code: String(code).trim(), p_phone: phone }))?.[0] || null; },
   async getPricing() { return (await VT.sb.from("settings").select("pricing").eq("id", 1).maybeSingle()).data?.pricing || null; },
   async savePricing(p) { must(await VT.sb.from("settings").upsert({ id: 1, pricing: p })); },
+  async getCosts() { return (await VT.sb.from("admin_settings").select("costs").eq("id", 1).maybeSingle()).data?.costs || null; },
+  async saveCosts(c) { must(await VT.sb.from("admin_settings").upsert({ id: 1, costs: c })); },
   async getContent() { return (await VT.sb.from("site_content").select("content").eq("id", 1).maybeSingle()).data?.content || null; },
   async saveContent(c) { must(await VT.sb.from("site_content").upsert({ id: 1, content: c })); },
   async uploadMedia(file) {

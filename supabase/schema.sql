@@ -37,6 +37,7 @@ create table if not exists public.bookings (
   email text, flight text, notes text check (length(notes) <= 2000),
   slip_path text, slip_uploaded_at timestamptz,
   admin_notes text,
+  extra_cost numeric not null default 0 check (extra_cost >= 0 and extra_cost < 100000), -- διόδια κ.λπ., μόνο για τον οδηγό
   notified jsonb not null default '{}'
 );
 create index if not exists bookings_pickup_idx on public.bookings (pickup_at);
@@ -48,7 +49,7 @@ begin
   if not public.is_admin() then
     new.status := 'new';
     new.slip_path := null; new.slip_uploaded_at := null;
-    new.admin_notes := null; new.notified := '{}'::jsonb;
+    new.admin_notes := null; new.notified := '{}'::jsonb; new.extra_cost := 0;
     new.created_at := now();
     if new.pickup_at < now() then raise exception 'pickup in the past'; end if;
   end if;
@@ -115,6 +116,17 @@ drop policy if exists "everyone reads prices" on public.settings;
 create policy "everyone reads prices" on public.settings for select to anon, authenticated using (true);
 drop policy if exists "admins write prices" on public.settings;
 create policy "admins write prices" on public.settings for all to authenticated using (public.is_admin()) with check (public.is_admin());
+
+-- Κόστος οχήματος (πετρέλαιο, πάγια, έκτακτα έξοδα): μόνο για τους διαχειριστές
+create table if not exists public.admin_settings (
+  id int primary key default 1 check (id = 1),
+  costs jsonb not null default '{}'
+);
+alter table public.admin_settings enable row level security;
+drop policy if exists "admins manage costs" on public.admin_settings;
+create policy "admins manage costs" on public.admin_settings for all to authenticated using (public.is_admin()) with check (public.is_admin());
+-- για βάσεις που φτιάχτηκαν πριν από τη στήλη
+alter table public.bookings add column if not exists extra_cost numeric not null default 0 check (extra_cost >= 0 and extra_cost < 100000);
 
 -- Περιεχόμενο site (φωτογραφίες, εκδρομές, κείμενα, στοιχεία): το βλέπουν όλοι, το αλλάζει μόνο ο οδηγός
 create table if not exists public.site_content (

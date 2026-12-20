@@ -129,7 +129,7 @@ async function refresh(first) {
   if (cur) cur = B.find(b => b.id === cur.id) || cur;
   render();
 }
-const render = () => { kpis(); if (view === "list") list(); if (view === "plan") plan(); if (view === "map") mapView(); };
+const render = () => { kpis(); if (view === "list") list(); if (view === "cal") calendar(); if (view === "plan") plan(); if (view === "map") mapView(); };
 
 function kpis() {
   const now = new Date(), live = B.filter(b => b.status !== "cancelled");
@@ -139,11 +139,12 @@ function kpis() {
   const wk = live.filter(b => b.status === "confirmed" && new Date(b.pickup_at) >= dayStart() && new Date(b.pickup_at) < +dayStart() + 7 * 864e5);
   const mon = B.filter(b => ["confirmed", "done"].includes(b.status) && new Date(b.pickup_at).getMonth() === now.getMonth() && new Date(b.pickup_at).getFullYear() === now.getFullYear());
   const rev = mon.reduce((s, b) => s + +b.total, 0), km = mon.reduce((s, b) => s + legKm(b), 0);
+  const ms = monthStats(now.getFullYear(), now.getMonth());
   const K = [
     ["Σήμερα", today.length, next ? `επόμενη ${VT.fmtTime(next.pickup_at)}` : "καμία ακόμα", ""],
     ["Καταθετήρια προς έλεγχο", slip.length, slip.length ? "πατήστε για έλεγχο" : "όλα ελεγμένα", slip.length ? "hot" : "", "slip"],
     ["Επιβεβαιωμένες 7 ημερών", wk.length, "διαδρομές", ""],
-    ["Τζίρος μήνα", money(rev), `${mon.length} διαδρομές`, ""],
+    ["Τζίρος μήνα", money(rev), `σας μένουν ${EUR(ms.net)} καθαρά`, "", "cal"],
     ["Χιλιόμετρα μήνα", num(km), "με πελάτες", ""]
   ];
   F("kpis").innerHTML = K.map(([l, v, s, c, f]) => `<div class="kpi ${c}"${f ? ` role="button" tabindex="0" data-f="${f}" style="cursor:pointer"` : ""}><span>${esc(l)}</span><b>${esc(v)}</b><small>${esc(s)}</small></div>`).join("");
@@ -152,7 +153,7 @@ function kpis() {
 const FILTERS = [["open", "Ενεργές", b => ["new", "slip", "confirmed"].includes(b.status)], ["slip", "Προς έλεγχο", b => b.status === "slip"], ["new", "Χωρίς προκαταβολή", b => b.status === "new"], ["confirmed", "Επιβεβαιωμένες", b => b.status === "confirmed"], ["done", "Ολοκληρωμένες", b => b.status === "done"], ["cancelled", "Ακυρωμένες", b => b.status === "cancelled"], ["all", "Όλες", () => true]];
 const row = b => `<button class="brow" data-id="${esc(b.id)}"><span class="when"><b>${esc(VT.fmtTime(b.pickup_at))}</b><small>${esc(dayLabel(b.pickup_at))}</small></span>
   <span class="rt">${short(b.from_label)} → ${short(b.to_label)}${b.round_trip ? " ⇄" : ""}<small>${esc(b.name)} · ${esc(b.passengers)} άτομα · ${num(+b.distance_km)} km · ${esc(b.code)}${b.sample ? '<span class="sample">δείγμα</span>' : ""}</small></span>
-  <span class="amt">${money(+b.total)}<small>προκ. ${money(+b.deposit)}</small></span>${pill(b.status)}</button>`;
+  <span class="amt">${money(+b.total)}<small>προκ. ${money(+b.deposit)}</small>${b.status !== "cancelled" ? (n => `<small class="${n < 0 ? "negt" : "post"}">μένουν ${EUR(n)}</small>`)(econ(b).net) : ""}</span>${pill(b.status)}</button>`;
 const empty = t => `<div class="emptyst"><svg aria-hidden="true" style="color:var(--sea)"><use href="#empty-van"/></svg><p>${t}</p></div>`;
 function list() {
   F("fchips").innerHTML = FILTERS.map(([k, l, fn]) => `<button data-f="${k}" class="${k === filt ? "on" : ""}">${l}<i>${B.filter(fn).length}</i></button>`).join("");
@@ -163,9 +164,176 @@ function list() {
   F("blist").innerHTML = rows.length ? rows.map(row).join("") : empty(query ? "Καμία κράτηση δεν ταιριάζει στην αναζήτηση." : filt === "slip" ? "Κανένα καταθετήριο δεν περιμένει έλεγχο." : "Δεν υπάρχουν κρατήσεις εδώ ακόμα. Μόλις κλείσει κάποιος από το site, θα εμφανιστεί αμέσως.");
 }
 
+/* ---------- κόστος, χρόνος και καθαρό κέρδος ---------- */
+let KC = null;
+const SPEED = 68; // μέση ταχύτητα για τα άδεια χιλιόμετρα (km/ώρα)
+const COSTS = () => ({ fuelPrice: 1.6, consumption: 13, otherPerKm: 0, hourValue: 20, fixed: [], log: [], ...(C.costs || {}), ...(KC || {}) });
+const monthFixed = (K = COSTS()) => (K.fixed || []).reduce((s, [, v, per]) => s + (+v || 0) / (per === "y" ? 12 : 1), 0);
+const ym = d => VT.localDate(new Date(d)).slice(0, 7);
+const monthLog = (key, K = COSTS()) => (K.log || []).filter(x => String(x.d).startsWith(key));
+const hm = h => VT.fmtDur(Math.max(0, Math.round(h * 60)));
+const hhmm = d => VT.fmtTime(d);
+const EUR = v => (v < 0 ? "−" : "") + money(Math.abs(Math.round(v)));
+const EUR2 = v => (v < 0 ? "−" : "") + money(Math.abs(Math.round(v * 100) / 100));
+const ptA = b => ({ lat: +b.from_lat, lng: +b.from_lng, label: b.from_label });
+const ptZ = b => ({ lat: +b.to_lat, lng: +b.to_lng, label: b.to_label });
+function econ(b, K = COSTS()) {
+  const A = ptA(b), Z = ptZ(b), base = C.base;
+  const km = +b.distance_km || 0, legMin = +b.duration_min || Math.round((km / SPEED) * 60);
+  const pu = new Date(b.pickup_at), arrive = new Date(+pu + legMin * 6e4);
+  const round = !!b.round_trip, back = round && b.return_at ? new Date(b.return_at) : null;
+  const sameD = !!(round && back && (back - arrive) / 36e5 <= 10);
+  const toA = VT.roadKm(base, A), toZ = VT.roadKm(base, Z);
+  const loaded = km * (round ? 2 : 1);
+  const empty = !round ? toA + toZ : sameD ? 2 * toA : 2 * (toA + toZ);
+  const tot = loaded + empty;
+  const litres = (tot * K.consumption) / 100, fuel = litres * K.fuelPrice, other = tot * K.otherPerKm;
+  const extra = +b.extra_cost || 0, cost = fuel + other + extra, total = +b.total || 0, net = total - cost;
+  const driveH = (legMin * (round ? 2 : 1)) / 60 + empty / SPEED;
+  const waitH = sameD ? Math.max(0, (back - arrive) / 36e5) : 0;
+  const wl = (b.quote?.lines || []).find(l => /^Αναμονή/.test(l.l));
+  const tour = !!b.quote?.tour, waitPaid = wl ? +wl.v : 0, waitValue = waitH * K.hourValue;
+  const waitLoss = tour ? 0 : Math.max(0, waitValue - waitPaid);
+  const hours = driveH + waitH;
+  const startAt = new Date(+pu - (toA / SPEED) * 36e5);
+  const homeAt = !round ? new Date(+arrive + (toZ / SPEED) * 36e5) : sameD ? new Date(+back + legMin * 6e4 + (toA / SPEED) * 36e5) : new Date(+arrive + (toZ / SPEED) * 36e5);
+  return { km, legMin, loaded, empty, tot, toA, toZ, litres, fuel, other, extra, cost, total, net, pct: total ? (net / total) * 100 : 0,
+    driveH, waitH, waitPaid, waitValue, waitLoss, tour, hours, perHour: hours ? net / hours : 0, startAt, homeAt, arrive, back, sameD, round, K };
+}
+/* σύνολα μήνα: μόνο επιβεβαιωμένες και ολοκληρωμένες μετράνε ως έσοδα */
+function monthStats(y, m, K = COSTS()) {
+  const key = `${y}-${String(m + 1).padStart(2, "0")}`;
+  const inM = b => ym(b.pickup_at) === key;
+  const ok = B.filter(b => ["confirmed", "done"].includes(b.status) && inM(b));
+  const pend = B.filter(b => ["new", "slip"].includes(b.status) && inM(b));
+  const s = { n: ok.length, pendN: pend.length, pendRev: pend.reduce((a, b) => a + +b.total, 0), rev: 0, fuel: 0, other: 0, extra: 0, litres: 0, km: 0, hours: 0, wait: 0, waitLoss: 0 };
+  ok.forEach(b => { const e = econ(b, K); s.rev += e.total; s.fuel += e.fuel; s.other += e.other; s.extra += e.extra; s.litres += e.litres; s.km += e.tot; s.hours += e.hours; s.wait += e.waitH; s.waitLoss += e.waitLoss; });
+  s.trip = s.rev - s.fuel - s.other - s.extra;
+  s.fixed = monthFixed(K); s.log = monthLog(key, K); s.logSum = s.log.reduce((a, x) => a + (+x.v || 0), 0);
+  s.net = s.trip - s.fixed - s.logSum; s.key = key;
+  return s;
+}
+function econBox(b) {
+  const e = econ(b), K = e.K, neg = e.net < 0;
+  const low = !neg && e.hours > 0 && e.perHour < K.hourValue;
+  const waitTxt = !e.waitH ? "" : e.tour ? "περιλαμβάνεται στη σταθερή τιμή της εκδρομής" : e.waitPaid ? `ο πελάτης πληρώνει ${EUR(e.waitPaid)}` : "ο πελάτης δεν πληρώνει (μέσα στις δωρεάν ώρες)";
+  return `<div class="box econ"><h3>Ανάλυση: τι σας μένει</h3>
+    <div class="netbig ${neg ? "neg" : ""}"><span>Σας μένουν καθαρά</span><b>${EUR(e.net)}</b><small>${e.total ? Math.round(e.pct) + "% της τιμής · " : ""}${e.hours ? `${EUR(e.perHour)} ανά ώρα δουλειάς` : ""}</small></div>
+    ${low ? `<p class="warn">Βγαίνει λιγότερο από ${EUR(K.hourValue)}/ώρα που έχετε ορίσει ότι αξίζει η ώρα σας.</p>` : ""}
+    <h4>Χιλιόμετρα</h4><ul class="qlines">
+      <li><span>Με πελάτες${e.round ? " (πήγαινε και έλα)" : ""}</span><span>${num(e.loaded)} km</span></li>
+      <li><span>Άδειο, από και προς τη βάση (${esc(C.base?.label || "Αθήνα")})</span><span>${num(e.empty)} km</span></li>
+      <li class="t"><span>Σύνολο</span><span>${num(e.tot)} km</span></li></ul>
+    <h4>Χρόνος</h4><ul class="qlines">
+      <li><span>Φεύγετε από τη βάση</span><b>~${esc(hhmm(e.startAt))}</b></li>
+      <li><span>Οδήγηση</span><span>${esc(hm(e.driveH))}</span></li>
+      ${e.waitH ? `<li><span>Αναμονή στον προορισμό, ${esc(hhmm(e.arrive))}–${esc(hhmm(e.back))}<small>${esc(waitTxt)}</small></span><span>${esc(hm(e.waitH))}</span></li>` : ""}
+      <li><span>Πίσω στη βάση${e.round && !e.sameD ? " (μετά τη μετάβαση)" : ""}</span><span>~${esc(hhmm(e.homeAt))}</span></li>
+      <li class="t"><span>Σύνολο δουλειάς</span><span>${esc(hm(e.hours))}</span></li></ul>
+    ${e.waitH ? `<p class="${e.waitLoss > 0.5 ? "warn" : "okmsg"}">Το van κάθεται ${esc(hm(e.waitH))}. Με ${EUR(K.hourValue)}/ώρα, ο χρόνος αυτός αξίζει ${EUR(e.waitValue)}. ${e.tour ? "Υπολογίστε τον στη σταθερή τιμή της εκδρομής." : e.waitLoss > 0.5 ? `Ο πελάτης πληρώνει ${EUR(e.waitPaid)}, άρα χάνετε ${EUR(e.waitLoss)}. Ανεβάστε την αναμονή στις Τιμές αν θέλετε να καλύπτεται.` : "Καλύπτεται από ό,τι πληρώνει ο πελάτης για την αναμονή."}</p>` : ""}
+    ${e.round && !e.sameD && e.back ? `<p class="note">Η επιστροφή είναι άλλη μέρα (${esc(VT.fmtDT(e.back))}), γι' αυτό μετράμε δύο ξεχωριστά πήγαινε-έλα από τη βάση.</p>` : ""}
+    <h4>Έξοδα</h4><ul class="qlines">
+      <li><span>Τιμή πελάτη</span><b>${money(e.total)}</b></li>
+      <li><span>Πετρέλαιο<small>${num(e.tot)} km × ${num(K.consumption, 1)} λ/100 = ${num(e.litres, 1)} λίτρα × ${EUR2(K.fuelPrice)}</small></span><span>−${EUR2(e.fuel)}</span></li>
+      ${K.otherPerKm ? `<li><span>Λάστιχα, σέρβις κ.λπ.<small>${num(e.tot)} km × ${EUR2(K.otherPerKm)}</small></span><span>−${EUR2(e.other)}</span></li>` : ""}
+      <li><span>Διόδια και άλλα έξοδα</span><span>${e.extra ? "−" + EUR2(e.extra) : "—"}</span></li>
+      <li class="t"><span>Σας μένουν</span><span class="${neg ? "negt" : ""}">${EUR2(e.net)}</span></li></ul>
+    <div class="xcost"><label class="f eur"><span>Διόδια, πάρκινγκ, άλλα έξοδα αυτής της διαδρομής (€)</span><input id="xCost" type="number" inputmode="decimal" min="0" step="0.5" value="${e.extra || ""}" placeholder="0"></label><button type="button" class="btn sea sm" id="saveCost">Αποθήκευση</button></div>
+    <p class="note">Τα άδεια χιλιόμετρα είναι εκτίμηση από τη βάση. Τα πάγια (ασφάλεια, σέρβις, τέλη) αφαιρούνται στο σύνολο του μήνα, στο Ημερολόγιο.</p></div>`;
+}
+
+/* ---------- ημερολόγιο ---------- */
+let calM = null, calSel = null;
+const MONTHS = ["Ιανουάριος", "Φεβρουάριος", "Μάρτιος", "Απρίλιος", "Μάιος", "Ιούνιος", "Ιούλιος", "Αύγουστος", "Σεπτέμβριος", "Οκτώβριος", "Νοέμβριος", "Δεκέμβριος"];
+const MONTHS_G = ["Ιανουαρίου", "Φεβρουαρίου", "Μαρτίου", "Απριλίου", "Μαΐου", "Ιουνίου", "Ιουλίου", "Αυγούστου", "Σεπτεμβρίου", "Οκτωβρίου", "Νοεμβρίου", "Δεκεμβρίου"];
+const WD = ["Δευ", "Τρί", "Τετ", "Πέμ", "Παρ", "Σάβ", "Κυρ"];
+const evFrom = e => (e.ret ? ptZ(e.b) : ptA(e.b));
+const evTo = e => (e.ret ? ptA(e.b) : ptZ(e.b));
+const evTitle = e => (e.ret ? short(e.b.to_label) + " → " + short(e.b.from_label) : short(e.b.from_label) + " → " + short(e.b.to_label));
+function calendar() {
+  const K = COSTS(), now = new Date();
+  calM ||= new Date(now.getFullYear(), now.getMonth(), 1);
+  calSel ||= VT.localDate(now);
+  const y = calM.getFullYear(), m = calM.getMonth(), s = monthStats(y, m, K);
+  const ev = events(true), byDay = {};
+  ev.forEach(e => (byDay[VT.localDate(e.at)] ||= []).push(e));
+  const netDay = {};
+  B.filter(b => ["confirmed", "done"].includes(b.status)).forEach(b => { const d = VT.localDate(new Date(b.pickup_at)); netDay[d] = (netDay[d] || 0) + econ(b, K).net; });
+  const first = new Date(y, m, 1), start = new Date(y, m, 1 - ((first.getDay() + 6) % 7));
+  const last = new Date(y, m + 1, 0), cells = Math.ceil(((first.getDay() + 6) % 7 + last.getDate()) / 7) * 7;
+  const today = VT.localDate(now);
+  let grid = "";
+  for (let i = 0; i < cells; i++) {
+    const d = new Date(start); d.setDate(start.getDate() + i);
+    const k = VT.localDate(d), es = byDay[k] || [];
+    grid += `<button type="button" class="cd${d.getMonth() !== m ? " out" : ""}${k === today ? " today" : ""}${k === calSel ? " sel" : ""}" data-day="${k}" aria-label="${esc(VT.fmtDay(d))}: ${es.length} διαδρομές" aria-pressed="${k === calSel}">
+      <span class="dn">${d.getDate()}</span>${es.slice(0, 3).map(e => `<i class="ev s-${esc(e.b.status)}${e.clash ? " clash" : ""}">${esc(hhmm(e.at))} ${e.ret ? "↩ " : ""}${short((e.ret ? e.b.from_label : e.b.to_label))}</i>`).join("")}${es.length > 3 ? `<i class="more">+${es.length - 3}</i>` : ""}${netDay[k] ? `<em class="${netDay[k] < 0 ? "neg" : ""}">${EUR(netDay[k])}</em>` : ""}</button>`;
+  }
+  const costs = s.fuel + s.other + s.extra, cover = s.fixed + s.logSum;
+  const covPct = cover ? Math.max(0, Math.min(100, (s.trip / cover) * 100)) : 100;
+  const card = (l, v, sub, c = "") => `<div class="kpi ${c}"><span>${l}</span><b>${v}</b><small>${sub}</small></div>`;
+  F("cal").innerHTML = `<div class="calhead"><button type="button" class="icon-btn" data-cal="-1" aria-label="Προηγούμενος μήνας">‹</button><h2>${MONTHS[m]} ${y}</h2><button type="button" class="icon-btn" data-cal="1" aria-label="Επόμενος μήνας">›</button><button type="button" class="btn ghost sm" data-cal="0">Σήμερα</button></div>
+    <div class="kpis msum">
+      ${card("Διαδρομές", s.n, s.pendN ? `+${s.pendN} χωρίς προκαταβολή ακόμα` : "επιβεβαιωμένες")}
+      ${card("Τζίρος", money(s.rev), s.pendRev ? `+${money(s.pendRev)} αν πληρωθούν οι υπόλοιπες` : "από επιβεβαιωμένες")}
+      ${card("Πετρέλαιο και διόδια", EUR(costs), `${num(s.litres)} λίτρα · ${num(s.km)} km`)}
+      ${card("Πάγια και συντήρηση", EUR(cover), `${EUR(s.fixed)} πάγια${s.logSum ? ` + ${EUR(s.logSum)} έκτακτα` : ""}`)}
+      ${card("Σας μένουν καθαρά", EUR(s.net), s.hours ? `${num(s.hours, 1)} ώρες δουλειάς · ${EUR(s.net / s.hours)}/ώρα` : "μετά από όλα τα έξοδα", s.net < 0 ? "negk" : "goodk")}
+    </div>
+    ${cover ? `<div class="cover"><div><b>${covPct >= 100 ? "Τα πάγια του μήνα καλύφθηκαν." : `Τα πάγια του μήνα έχουν καλυφθεί κατά ${Math.round(covPct)}%.`}</b> ${covPct >= 100 ? `Από εδώ και πέρα ό,τι βγάζετε μένει σε εσάς.` : `Θέλετε ακόμα ${EUR(cover - s.trip)} καθαρά από διαδρομές για να βγουν.`}</div><i><u style="width:${covPct.toFixed(1)}%"></u></i></div>` : `<p class="note">Βάλτε τα πάγια έξοδα του van (ασφάλεια, σέρβις, τέλη, δόση) στις <button type="button" class="link" data-goto="price">Τιμές</button> για να βγαίνει το πραγματικό καθαρό του μήνα.</p>`}
+    ${s.waitLoss > 0.5 ? `<p class="warn">Αυτόν τον μήνα το van περιμένει ${esc(hm(s.wait))} σε προορισμούς. Αν μετρήσετε την ώρα σας ${EUR(COSTS().hourValue)}, χάνετε ${EUR(s.waitLoss)} πάνω από ό,τι πληρώνουν οι πελάτες για αναμονή.</p>` : ""}
+    <div class="calgrid"><div class="calbox"><div class="wd">${WD.map(w => `<span>${w}</span>`).join("")}</div><div class="cells">${grid}</div>
+      <p class="legend"><i class="ev s-confirmed"></i>επιβεβαιωμένη <i class="ev s-slip"></i>καταθετήριο <i class="ev s-new"></i>χωρίς προκαταβολή <i class="ev s-done"></i>ολοκληρωμένη · το ποσό κάτω δεξιά είναι ό,τι σας μένει τη μέρα</p></div>
+      <div class="dayp" id="dayp">${dayPanel(calSel, byDay[calSel] || [], K)}</div></div>
+    ${expenses(s, K, y, m)}`;
+}
+function dayPanel(k, es, K) {
+  const d = new Date(k + "T12:00");
+  const own = es.filter(e => !e.ret).map(e => e.b).filter(b => b.status !== "cancelled");
+  const ok = own.filter(b => ["confirmed", "done"].includes(b.status));
+  const sum = ok.reduce((a, b) => { const e = econ(b, K); a.r += e.total; a.c += e.cost; a.n += e.net; a.km += e.tot; return a; }, { r: 0, c: 0, n: 0, km: 0 });
+  const head = `<h3>${esc(dayLabel(d))}<small>${esc(VT.fmtDay(d))}</small></h3>`;
+  if (!es.length) return head + `<div class="emptyst sm"><p>Καμία διαδρομή αυτή τη μέρα. Το van είναι ελεύθερο.</p></div>`;
+  let h = head + `<p class="dsum">${es.length} ${es.length === 1 ? "διαδρομή" : "διαδρομές"}${ok.length ? ` · τζίρος <b>${money(sum.r)}</b> · έξοδα <b>${EUR(sum.c)}</b> · σας μένουν <b class="${sum.n < 0 ? "negt" : "post"}">${EUR(sum.n)}</b>` : ""}</p>`;
+  const f0 = evFrom(es[0]), kmA = VT.roadKm(C.base, f0);
+  h += `<p class="gap base">Φεύγετε από τη βάση ~${esc(hhmm(new Date(+es[0].at - (kmA / SPEED) * 36e5)))} · ${num(kmA)} km άδειο ως την παραλαβή</p>`;
+  es.forEach((e, i) => {
+    if (i) {
+      const p = es[i - 1];
+      if (p.b.id === e.b.id && !p.ret && e.ret) {
+        const x = econ(e.b, K);
+        h += `<p class="gap wait">Αναμονή στον προορισμό ${esc(hm(x.waitH || (e.at - p.end) / 36e5))}${x.tour ? " · μέσα στην τιμή της εκδρομής" : x.waitPaid ? ` · ο πελάτης πληρώνει ${EUR(x.waitPaid)}` : ""}${x.waitLoss > 0.5 ? ` · <b>χάνετε ${EUR(x.waitLoss)}</b>` : ""}</p>`;
+      } else {
+        const mkm = VT.roadKm(evTo(p), evFrom(e)), mmin = (mkm / SPEED) * 60, gapMin = (e.at - p.end) / 6e4, free = gapMin - mmin;
+        h += free < 0 ? `<p class="gap bad">Δεν προλαβαίνετε: θέλετε ~${esc(VT.fmtDur(Math.round(mmin)))} για ${num(mkm)} km αλλά έχετε ${esc(VT.fmtDur(Math.max(0, Math.round(gapMin))))}</p>`
+          : `<p class="gap">Κενό ${esc(VT.fmtDur(Math.round(gapMin)))} · μετακίνηση ${num(mkm)} km (~${esc(VT.fmtDur(Math.round(mmin)))}) · το van κάθεται ${esc(VT.fmtDur(Math.round(free)))}${free >= 30 ? `, αξία χρόνου ${EUR((free / 60) * K.hourValue)}` : ""}</p>`;
+      }
+    }
+    const x = !e.ret && ["confirmed", "done", "new", "slip"].includes(e.b.status) ? econ(e.b, K) : null;
+    h += `<button class="slot s-${esc(e.b.status)}" data-id="${esc(e.b.id)}"><span class="tm">${esc(hhmm(e.at))}<small>έως ${esc(hhmm(e.end))}</small></span>
+      <span>${e.ret ? '<span class="ret">Επιστροφή</span>' : ""}<b>${evTitle(e)}</b><br><small style="color:var(--mute)">${esc(e.b.name)} · ${esc(e.b.passengers)} άτομα · ${esc(e.b.code)}</small>${x ? `<small class="money">${money(x.total)} · σας μένουν <b class="${x.net < 0 ? "negt" : "post"}">${EUR(x.net)}</b> · ${esc(hm(x.hours))} δουλειά</small>` : ""}${e.clash ? `<div class="err">Δεν προλαβαίνετε: επικαλύπτεται με ${esc(e.clash)}</div>` : ""}</span>${pill(e.b.status)}</button>`;
+  });
+  const lz = evTo(es[es.length - 1]), kmZ = VT.roadKm(lz, C.base);
+  h += `<p class="gap base">Πίσω στη βάση ~${esc(hhmm(new Date(+es[es.length - 1].end + (kmZ / SPEED) * 36e5)))} · ${num(kmZ)} km άδειο</p>`;
+  return h;
+}
+function expenses(s, K, y, m) {
+  const fx = (K.fixed || []).filter(r => +r[1] > 0);
+  const def = VT.localDate(new Date()).slice(0, 7) === s.key ? VT.localDate(new Date()) : `${s.key}-01`;
+  return `<div class="card exps"><h3>Έξοδα οχήματος ${MONTHS_G[m]}</h3>
+    <div class="expgrid"><div><h4>Πάγια (το μερίδιο του μήνα)</h4>${fx.length ? `<ul class="qlines">${fx.map(([l, v, per]) => `<li><span>${esc(l)}<small>${money(+v)} ${per === "y" ? "τον χρόνο ÷ 12" : "τον μήνα"}</small></span><span>${EUR2(per === "y" ? v / 12 : +v)}</span></li>`).join("")}<li class="t"><span>Σύνολο πάγιων</span><span>${EUR2(s.fixed)}</span></li></ul>` : `<p class="note">Δεν έχετε βάλει πάγια ακόμα.</p>`}
+      <button type="button" class="link" data-goto="price">Αλλαγή πάγιων στις Τιμές</button></div>
+    <div><h4>Έκτακτα αυτού του μήνα</h4>${s.log.length ? `<ul class="qlines">${s.log.sort((a, b) => String(a.d).localeCompare(b.d)).map(x => `<li><span>${esc(x.l)}<small>${esc(new Intl.DateTimeFormat("el-GR", { day: "numeric", month: "short" }).format(new Date(x.d + "T12:00")))}</small></span><span>${EUR2(+x.v)} <button type="button" class="xrm" data-logrm="${esc(x.id)}" aria-label="Διαγραφή: ${esc(x.l)}">×</button></span></li>`).join("")}<li class="t"><span>Σύνολο έκτακτων</span><span>${EUR2(s.logSum)}</span></li></ul>` : `<p class="note">Κανένα έκτακτο έξοδο. Γράψτε εδώ επισκευές, λάστιχα, ανταλλακτικά, πρόστιμα.</p>`}
+      <form class="logf" id="logF" novalidate><label class="f"><span>Ημερομηνία</span><input id="lgD" type="date" value="${def}" required></label><label class="f"><span>Τι ήταν</span><input id="lgL" type="text" placeholder="π.χ. Αλλαγή τακακιών" maxlength="80" required></label><label class="f eur"><span>Ποσό (€)</span><input id="lgV" type="number" inputmode="decimal" min="0" step="0.01" required></label><button class="btn sea sm">Προσθήκη</button></form></div></div></div>`;
+}
+async function saveK(patch, msg) {
+  const next = { ...COSTS(), ...patch };
+  await VT.backend.saveCosts(next); KC = next; if (msg) VT.toast(msg);
+}
+
 /* ---------- πρόγραμμα με έλεγχο επικαλύψεων ---------- */
-function events() {
-  const from = dayStart();
+function events(any) {
+  const from = any ? new Date(0) : dayStart();
   const ev = [];
   B.filter(b => b.status !== "cancelled").forEach(b => {
     const dur = (+b.duration_min || 30) * 60000;
@@ -232,6 +400,7 @@ async function openDrawer(b) {
         ${b.notes ? `<div style="grid-column:1/-1"><span>Σημειώσεις πελάτη</span><b>${esc(b.notes)}</b></div>` : ""}</div>
         <div class="btnrow" style="margin-top:14px"><a class="btn ghost sm" href="tel:+${esc(waPhone(b.phone))}">Κλήση</a><a class="btn ghost sm" target="_blank" rel="noopener" href="https://wa.me/${esc(waPhone(b.phone))}?text=${encodeURIComponent(confirmMsg(b))}">Επιβεβαίωση στο WhatsApp</a><button type="button" class="btn ghost sm" id="cpMsg">Αντιγραφή μηνύματος</button></div></div>
       <div class="box"><h3>Τιμή</h3><ul class="qlines">${ql.map(l => `<li><span>${esc(l.l)}</span><span>${l.v < 0 ? "−" : ""}${money(Math.abs(Math.round(l.v * 100) / 100))}</span></li>`).join("")}<li class="t"><span>Σύνολο</span><span>${money(+b.total)}</span></li><li><span>Προκαταβολή</span><b>${money(+b.deposit)}</b></li><li><span>Υπόλοιπο από πελάτη</span><b>${money(+b.total - +b.deposit)}</b></li></ul></div>
+      ${b.status !== "cancelled" ? econBox(b) : ""}
       <div class="box slip"><h3>Καταθετήριο</h3><div id="slipBox">${b.slip_path ? "Φόρτωση…" : '<p style="color:var(--mute)">Δεν έχει ανέβει ακόμα. Ο πελάτης μπορεί να το στείλει από την ενότητα «Η κράτησή μου».</p>'}</div></div>
       <div class="box"><h3>Ενέργειες</h3><div class="btnrow">${(ACTIONS[b.status] || []).map(([s, l, c]) => `<button type="button" class="btn ${c} sm" data-act="${s}">${l}</button>`).join("")}</div></div>
       <div class="box"><h3>Σημειώσεις οδηγού</h3><label class="f"><textarea id="aNotes" aria-label="Σημειώσεις οδηγού" placeholder="Μόνο για εσάς, ο πελάτης δεν τις βλέπει">${esc(b.admin_notes || "")}</textarea></label><div class="actions"><span></span><button type="button" class="btn sea sm" id="saveNotes">Αποθήκευση</button></div></div>
@@ -270,7 +439,17 @@ async function act(s) {
 
 /* ---------- τιμές ---------- */
 const PF = [["baseFare", "Βασική χρέωση (€)"], ["perKm", "Ανά χιλιόμετρο (€)"], ["minFare", "Ελάχιστη χρέωση (€)"], ["emptyPerKm", "Άδεια χιλιόμετρα (€/km)"], ["freeRadiusKm", "Ακτίνα χωρίς άδεια χλμ (km)"], ["nightPct", "Νυχτερινή προσαύξηση (%)"], ["nightFrom", "Νύχτα από (ώρα)"], ["nightTo", "Νύχτα έως (ώρα)"], ["waitPerHour", "Αναμονή (€/ώρα)"], ["waitFreeHours", "Δωρεάν αναμονή (ώρες)"], ["childSeat", "Παιδικό κάθισμα (€)"], ["returnDiscountPct", "Έκπτωση επιστροφής (%)"], ["depositPct", "Προκαταβολή (%)"], ["minNoticeHours", "Κράτηση τουλάχιστον (ώρες πριν)"]];
-let FX = [];
+let FX = [], FC = [];
+const CF = [["fuelPrice", "Πετρέλαιο (€ το λίτρο)", "0.01"], ["consumption", "Κατανάλωση (λίτρα στα 100 km)", "0.1"], ["otherPerKm", "Λάστιχα, σέρβις ανά km (€, προαιρετικό)", "0.01"], ["hourValue", "Πόσο αξίζει μια ώρα σας (€)", "1"]];
+const formCosts = () => ({ ...Object.fromEntries(CF.map(([k]) => [k, +F("c_" + k).value || 0])), fixed: FC.filter(r => String(r[0]).trim()).map(r => [String(r[0]).trim(), +r[1] || 0, r[2] === "y" ? "y" : "m"]) });
+const fcRows = () => {
+  F("fcRows").innerHTML = FC.map((r, i) => `<div class="fc"><label class="f"><input data-fc="${i}" data-j="0" type="text" maxlength="60" value="${esc(r[0])}" aria-label="Έξοδο" placeholder="π.χ. Ασφάλεια"></label><label class="f eur"><input data-fc="${i}" data-j="1" type="number" inputmode="decimal" min="0" step="any" value="${esc(+r[1] || "")}" placeholder="0" aria-label="Ποσό σε ευρώ"></label><label class="f"><select data-fc="${i}" data-j="2" aria-label="Κάθε πότε"><option value="m"${r[2] !== "y" ? " selected" : ""}>τον μήνα</option><option value="y"${r[2] === "y" ? " selected" : ""}>τον χρόνο</option></select></label><button type="button" class="icon-btn" data-fcrm="${i}" aria-label="Διαγραφή εξόδου">×</button></div>`).join("") || '<p class="note">Κανένα πάγιο έξοδο.</p>';
+};
+const costHint = () => {
+  const K = formCosts(), l = K.consumption, e = (l * K.fuelPrice) + 100 * K.otherPerKm, mf = monthFixed(K);
+  F("cHint").innerHTML = `Τα 100 km σας κοστίζουν <b>${EUR2(e)}</b> (${num(l, 1)} λίτρα πετρέλαιο${K.otherPerKm ? " + λοιπά" : ""}). Ένα χιλιόμετρο: ${EUR2(e / 100)}.`;
+  F("fcHint").innerHTML = mf ? `Πάγια: <b>${EUR2(mf)} τον μήνα</b> (${EUR(mf * 12)} τον χρόνο), περίπου ${EUR2(mf / 30)} τη μέρα.` : "Δεν έχετε βάλει ποσά ακόμα.";
+};
 const fxRows = () => {
   const Z = Object.entries(C.zones || {});
   const opt = v => Z.map(([k, z]) => `<option value="${esc(k)}"${k === v ? " selected" : ""}>${esc(z.label)}</option>`).join("");
@@ -281,7 +460,10 @@ function pricingForm() {
   const P = VT.pricing();
   FX = JSON.parse(JSON.stringify(VT.site.fixed || [])); fxRows();
   F("pfields").innerHTML = PF.map(([k, l]) => `<label class="f"><span>${l}</span><input id="p_${k}" type="number" inputmode="decimal" step="any" min="0" value="${esc(P[k])}"></label>`).join("");
-  pricePreview();
+  const K = COSTS();
+  F("cfields").innerHTML = CF.map(([k, l, st]) => `<label class="f"><span>${l}</span><input id="c_${k}" type="number" inputmode="decimal" step="${st}" min="0" value="${esc(K[k])}"></label>`).join("");
+  FC = JSON.parse(JSON.stringify(K.fixed || [])); fcRows();
+  costHint(); pricePreview();
 }
 function pricePreview() {
   const P = formPricing(), keep = VT.site.fixed;
@@ -291,11 +473,12 @@ function pricePreview() {
   const ex = [["ath-air", "ath-center", "10:00"], ["ath-air", "ath-center", "02:00"], ["ath-center", "nafplio", "10:00"], ["ath-center", "delphi", "08:00", "17:00"], ["ath-air", "thess", "10:00"]].map(([a, b, h, r]) => {
     const A = VT.asPoint(VT.placeById(a)), Bp = VT.asPoint(VT.placeById(b)), e = VT.estimate([A, Bp]);
     const q = VT.quote({ from: A, to: Bp, stops: [], km: e.km, min: e.min, pickup: at(h), roundTrip: !!r, returnAt: r && at(r), childSeats: 0 }, P);
-    return { l: `${A.label.split(",")[0].replace(/«.*»/, "").trim()} → ${Bp.label.split(",")[0]}`, s: `${h}${r ? `, επιστροφή ${r}` : ""} · ${q.fixed ? "σταθερή τιμή" : "~" + num(e.km) + " km"}`, t: q.total };
+    const x = econ({ from_lat: A.lat, from_lng: A.lng, to_lat: Bp.lat, to_lng: Bp.lng, distance_km: e.km, duration_min: e.min, pickup_at: at(h), round_trip: !!r, return_at: r && at(r), total: q.total, quote: { lines: q.lines } }, { ...COSTS(), ...formCosts() });
+    return { l: `${A.label.split(",")[0].replace(/«.*»/, "").trim()} → ${Bp.label.split(",")[0]}`, s: `${h}${r ? `, επιστροφή ${r}` : ""} · ${q.fixed ? "σταθερή τιμή" : "~" + num(e.km) + " km"}`, t: q.total, x };
   });
   VT.site.fixed = keep;
   const max = Math.max(...ex.map(x => x.t), 1);
-  F("pPrev").innerHTML = `<h3 style="margin-bottom:14px">Έτσι θα βλέπει ο πελάτης</h3><div style="display:grid;gap:14px">${ex.map(x => `<div><div style="display:flex;justify-content:space-between;gap:10px"><span><b>${esc(x.l)}</b><br><small style="color:var(--mute)">${esc(x.s)}</small></span><b style="font:800 22px var(--fh)">${money(x.t)}</b></div><div style="height:8px;border-radius:9px;background:var(--panel);margin-top:6px"><i style="display:block;height:100%;border-radius:9px;background:var(--sea);width:${((x.t / max) * 100).toFixed(1)}%"></i></div></div>`).join("")}</div>`;
+  F("pPrev").innerHTML = `<h3 style="margin-bottom:6px">Έτσι θα βλέπει ο πελάτης</h3><p class="note" style="margin:0 0 14px">Κάτω από κάθε τιμή: τι σας μένει μετά το πετρέλαιο, με τα άδεια χιλιόμετρα από τη βάση.</p><div style="display:grid;gap:14px">${ex.map(x => `<div><div style="display:flex;justify-content:space-between;gap:10px"><span><b>${esc(x.l)}</b><br><small style="color:var(--mute)">${esc(x.s)}</small></span><b style="font:800 22px var(--fh);text-align:right">${money(x.t)}<small style="display:block;font:600 12px var(--fb)" class="${x.x.net < 0 ? "negt" : "post"}">σας μένουν ${EUR(x.x.net)}</small></b></div><div style="height:8px;border-radius:9px;background:var(--panel);margin-top:6px"><i style="display:block;height:100%;border-radius:9px;background:var(--sea);width:${((x.t / max) * 100).toFixed(1)}%"></i></div></div>`).join("")}</div>`;
 }
 
 /* ---------- πλοήγηση ---------- */
@@ -303,12 +486,13 @@ function setView(v) {
   view = v;
   $$(".atabs button").forEach(b => b.classList.toggle("on", b.dataset.v === v));
   $$("[data-view]").forEach(s => (s.hidden = s.dataset.view !== v));
-  F("kpis").hidden = v === "price" || v === "site";
+  F("kpis").hidden = v === "price" || v === "site" || v === "cal";
   if (v === "price") pricingForm(); else if (v === "site") VT.cms.open(); else render();
 }
 async function enter() {
   F("login").hidden = true; F("app").hidden = false;
   if (VT.isDemo) seedDemo();
+  try { KC = await VT.backend.getCosts(); } catch {}
   await refresh(true);
   paintBell();
   VT.backend.onChange(() => refresh());
@@ -350,13 +534,41 @@ async function enter() {
   $(".atabs").addEventListener("click", e => { const b = e.target.closest("button"); if (b) setView(b.dataset.v); });
   F("fchips").addEventListener("click", e => { const b = e.target.closest("button"); if (b) { filt = b.dataset.f; list(); } });
   F("q").addEventListener("input", e => { query = e.target.value; list(); });
-  F("kpis").addEventListener("click", e => { const k = e.target.closest("[data-f]"); if (k) { filt = k.dataset.f; setView("list"); } });
-  F("kpis").addEventListener("keydown", e => { const k = e.target.closest("[data-f]"); if (k && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); filt = k.dataset.f; setView("list"); } });
+  const kGo = f => (f === "cal" ? setView("cal") : ((filt = f), setView("list")));
+  F("kpis").addEventListener("click", e => { const k = e.target.closest("[data-f]"); if (k) kGo(k.dataset.f); });
+  F("kpis").addEventListener("keydown", e => { const k = e.target.closest("[data-f]"); if (k && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); kGo(k.dataset.f); } });
+  F("cal").addEventListener("click", async e => {
+    const nav = e.target.closest("[data-cal]");
+    if (nav) { const d = +nav.dataset.cal, n = new Date(); calM = d ? new Date(calM.getFullYear(), calM.getMonth() + d, 1) : new Date(n.getFullYear(), n.getMonth(), 1); calSel = d ? VT.localDate(calM) : VT.localDate(n); return calendar(); }
+    const day = e.target.closest("[data-day]");
+    if (day) { calSel = day.dataset.day; const d = new Date(calSel + "T12:00"); if (d.getMonth() !== calM.getMonth()) calM = new Date(d.getFullYear(), d.getMonth(), 1); calendar(); if (matchMedia("(max-width:1100px)").matches) F("dayp")?.scrollIntoView({ behavior: "smooth", block: "start" }); return; }
+    const go = e.target.closest("[data-goto]"); if (go) return setView(go.dataset.goto);
+    const rm = e.target.closest("[data-logrm]");
+    if (rm) {
+      const x = (COSTS().log || []).find(l => l.id === rm.dataset.logrm);
+      if (!x || !(await ask("Διαγραφή εξόδου;", `${x.l}, ${money(+x.v)}`, "Διαγραφή"))) return;
+      try { await saveK({ log: COSTS().log.filter(l => l.id !== x.id) }, "Το έξοδο διαγράφηκε."); calendar(); } catch (er) { VT.toast("Δεν αποθηκεύτηκε: " + er.message, "bad"); }
+    }
+  });
+  F("cal").addEventListener("submit", async e => {
+    if (e.target.id !== "logF") return;
+    e.preventDefault();
+    const d = F("lgD").value, l = F("lgL").value.trim(), v = Math.round((+F("lgV").value || 0) * 100) / 100;
+    if (!d || !l || !(v > 0)) { VT.toast("Συμπληρώστε ημερομηνία, τι ήταν και ποσό.", "bad"); return; }
+    try {
+      await saveK({ log: [...(COSTS().log || []), { id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6), d, l, v }] }, "Το έξοδο γράφτηκε.");
+      const k = new Date(d + "T12:00"); calM = new Date(k.getFullYear(), k.getMonth(), 1); calendar();
+    } catch (er) { VT.toast("Δεν αποθηκεύτηκε: " + er.message, "bad"); }
+  });
   document.addEventListener("click", e => { const r = e.target.closest("[data-id]"); if (r && !r.closest(".drawer")) openDrawer(B.find(b => b.id === r.dataset.id)); });
   F("dw").addEventListener("click", e => {
     if (e.target.closest("[data-close]")) return closeDrawer();
     const a = e.target.closest("[data-act]"); if (a) return act(a.dataset.act);
     if (e.target.id === "cpMsg") return VT.copy(confirmMsg(cur), e.target);
+    if (e.target.id === "saveCost") {
+      const v = Math.max(0, Math.min(99999, +F("xCost").value || 0));
+      return VT.backend.update(cur.id, { extra_cost: v }).then(() => { VT.toast("Τα έξοδα της διαδρομής αποθηκεύτηκαν."); refresh().then(() => cur && openDrawer(B.find(x => x.id === cur.id))); }).catch(er => VT.toast("Δεν αποθηκεύτηκε: " + er.message, "bad"));
+    }
     if (e.target.id === "saveNotes") VT.backend.update(cur.id, { admin_notes: F("aNotes").value }).then(() => { VT.toast("Οι σημειώσεις αποθηκεύτηκαν."); refresh(); }).catch(er => VT.toast(er.message, "bad"));
   });
   addEventListener("keydown", e => { if (e.key === "Escape") { if (!F("inbox").hidden) F("inbox").hidden = true; else if (cur) closeDrawer(); } });
@@ -370,12 +582,15 @@ async function enter() {
   });
   F("pf").addEventListener("input", e => {
     const x = e.target.dataset.fx; if (x != null) FX[+x][+e.target.dataset.j] = e.target.dataset.j === "2" ? +e.target.value || 0 : e.target.value;
-    pricePreview();
+    const c = e.target.dataset.fc; if (c != null) FC[+c][+e.target.dataset.j] = e.target.dataset.j === "1" ? +e.target.value || 0 : e.target.value;
+    costHint(); pricePreview();
   });
-  F("pf").addEventListener("change", e => { if (e.target.tagName === "SELECT") { const x = e.target.dataset.fx; if (x != null) FX[+x][+e.target.dataset.j] = e.target.value; pricePreview(); } });
+  F("pf").addEventListener("change", e => { if (e.target.tagName === "SELECT") { const x = e.target.dataset.fx; if (x != null) FX[+x][+e.target.dataset.j] = e.target.value; const c = e.target.dataset.fc; if (c != null) FC[+c][2] = e.target.value; costHint(); pricePreview(); } });
   F("pf").addEventListener("click", e => {
     if (e.target.id === "fxAdd") { FX.push(["air", "center", 0]); fxRows(); F("fxRows").querySelector(".fx:last-child input")?.focus(); }
     const rm = e.target.closest("[data-fxrm]"); if (rm) { FX.splice(+rm.dataset.fxrm, 1); fxRows(); pricePreview(); }
+    if (e.target.id === "fcAdd") { FC.push(["", 0, "m"]); fcRows(); F("fcRows").querySelector(".fc:last-child input")?.focus(); }
+    const fr = e.target.closest("[data-fcrm]"); if (fr) { FC.splice(+fr.dataset.fcrm, 1); fcRows(); costHint(); }
   });
   F("pf").addEventListener("submit", async e => {
     e.preventDefault();
@@ -385,7 +600,8 @@ async function enter() {
       await VT.backend.savePricing(p); VT._pricingOverride = p;
       if (JSON.stringify(fx) !== JSON.stringify(VT.site.fixed)) { await VT.backend.saveContent({ ...VT.site, fixed: fx }); VT.site.fixed = fx; }
       FX = JSON.parse(JSON.stringify(fx)); fxRows();
-      VT.toast("Οι νέες τιμές ισχύουν από τώρα στο site.");
+      await saveK(formCosts()); FC = JSON.parse(JSON.stringify(COSTS().fixed)); fcRows(); costHint();
+      VT.toast("Αποθηκεύτηκαν. Οι νέες τιμές ισχύουν από τώρα στο site.");
     } catch (er) { VT.toast("Δεν αποθηκεύτηκαν: " + er.message, "bad"); }
   });
   F("pReset").onclick = () => { VT._pricingOverride = null; pricingForm(); FX = JSON.parse(JSON.stringify(C.fixed || [])); fxRows(); pricePreview(); VT.toast("Φορτώθηκαν οι αρχικές τιμές. Πατήστε Αποθήκευση για να ισχύσουν."); };
